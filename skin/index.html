@@ -65,6 +65,9 @@
 <header class="topbar">
 <div class="brand"><img class="onecup-brand-art" src="./assets/ceramic/onecup-brand.svg?v=0.2.43" alt="这一杯 · OneCup"></div>
 <div class="ceramic-stage-title"><h2 id="stageTitle">准备这一杯</h2><span id="phaseName"></span></div>
+<button id="shotHistoryButton" type="button" class="icon-label" aria-haspopup="dialog" aria-controls="historyDialog">
+  <svg aria-hidden="true"><use href="#i-history"/></svg><span data-i18n="shotHistory">历史记录</span>
+</button>
 <button id="connectionButton" class="connection" aria-label="连接状态"><i id="connectionDot"></i><span id="connectionText">正在连接</span><span id="deviceName" hidden></span></button>
 <onecup-water></onecup-water>
 <button id="powerButton" class="icon-label power-button" aria-label="休眠或唤醒"><svg viewBox="0 0 24 24"><path d="M20 16A9 9 0 0 1 8 4a9 9 0 1 0 12 12Z"/></svg><span data-i18n="wake">唤醒</span></button>

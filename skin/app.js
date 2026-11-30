@@ -118,6 +118,7 @@ const strings = {
   zh: {
     brand: "这一杯",
     history: "历史",
+    shotHistory: "历史记录",
     currentRecipe: "当前方案",
     chooseProfile: "换方案 ↗",
     dose: "粉量",
@@ -322,6 +323,7 @@ const strings = {
   en: {
     brand: "OneCup",
     history: "History",
+    shotHistory: "Shot history",
     currentRecipe: "CURRENT RECIPE",
     chooseProfile: "Change profile ↗",
     dose: "Dose",
@@ -769,6 +771,7 @@ function closeDialog() {
   window.ceramicUI?.beforeClose?.(s.modal);
   if (s.modal === "scaleDialog" && s.scaleBusy) toast(t("scaleConnectingBackground"));
   if (s.modal === "scaleDialog") s.scalePanelSequence = (s.scalePanelSequence ?? 0) + 1;
+  if (s.modal === "historyDialog") s.historySequence++;
   if (s.modal === "hotWaterDialog") {
     s.hotWaterDraft = null;
     s.hotWaterSequence = (s.hotWaterSequence ?? 0) + 1;
@@ -2361,11 +2364,14 @@ async function refreshHistory(show = true) {
   }
 }
 async function openHistory(id = null) {
+  const sequence = ++s.historySequence;
+  s.selectedShot = null;
   openDialog("historyDialog");
   $("historyDetail").innerHTML =
     `<div class="empty-message">${t("historySelect")}</div>`;
   renderHistoryList();
   await refreshHistory(true);
+  if (sequence !== s.historySequence || s.modal !== "historyDialog") return;
   if (id) selectShot(id);
   else if (s.history.length) selectShot(s.history[0].id);
 }
@@ -2886,6 +2892,8 @@ $("tareButton").onclick = async () => {
   }
 };
 $("historyButton").onclick = () => openHistory();
+$("shotHistoryButton").onclick = () =>
+  openHistory(document.body.dataset.ceramicScreen === "taste" ? s.runId : null);
 $("lastShotButton").onclick = () =>
   openHistory((s.lastShot ?? s.history[0])?.id);
 $("refreshHistory").onclick = () => refreshHistory(true);
