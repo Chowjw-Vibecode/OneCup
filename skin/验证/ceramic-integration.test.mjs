@@ -253,6 +253,30 @@ test('sleep art rotates at the configured interval, restores on wake, and keeps 
  assert.deepEqual(f.calls,[]);
 });
 
+for (const machine of ['sleeping','needswater']) test(machine+' does not trap Back in grinder protection after a disconnect',()=>{
+ const f=appFixture(['renderDevicesAndAmbient','scheduleAmbientRotation']);
+ f.context.store={get:(_key,fallback)=>fallback};f.context.renderScaleTimer=()=>{};
+ f.s.snapshot.machine.state.state=machine;
+ const grinder=f.context.client.grinder={cachedState:{}};
+ let opens=0,panel=false;
+ f.context.window.thisCupGrinderPanel={openProtection(){opens++;panel=true;},closeProtection(){panel=false;}};
+ function report(connected,state,observation,busy=false){
+   grinder.cachedState={connected,state,observation,busy};
+   f.context.renderDevicesAndAmbient();
+ }
+ report(false,'unknown','checking');report(false,'unknown','unknown');
+ assert.equal(opens,0);assert.equal(f.get('ambientScreen').hidden,false);
+ report(true,'grinding','ready',true);assert.equal(panel,true);
+ report(false,'unknown','unknown');assert.equal(panel,true,'retain the open Stop control');
+ panel=false; // user pressed Back
+ report(false,'unknown','unknown');report(false,'unknown','unknown');
+ assert.equal(opens,1);assert.equal(panel,false);assert.equal(f.get('ambientScreen').hidden,false);
+ assert.equal(f.s.grinderOperationPending,true,'disconnect cannot confirm completion');
+ report(true,'grinding','ready',true);assert.equal(opens,1);
+ report(true,'idle','ready');report(true,'grinding','ready',true);assert.equal(opens,2);
+ assert.deepEqual(f.calls,[]);
+});
+
 for(const state of ['espresso','hotwater','hotwater_rinse'])for(const modal of ['ceramicAdjustDialog','ceramicSteamDialog'])test(`physical ${state} start leaves ${modal} so Stop is reachable`,()=>{
  const f=fixture();f.s.modal=modal;machineDispatch(f)(state);
  if(state==='espresso')assert.equal(f.s.mode,'running');

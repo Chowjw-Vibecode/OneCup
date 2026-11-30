@@ -1558,7 +1558,10 @@ async function connect(base) {
     if (s.modal === "settingsDialog") renderDisplaySettings();
     displayManager.refresh();
     s.grinderDeviceSignature = undefined;
-    if (!sameAddress) s.grinderOperationPending = false;
+    if (!sameAddress) {
+      s.grinderOperationPending = false;
+      s.grinderProtectionShown = false;
+    }
     s.grinderSubscription = client.grinder.subscribe(() => renderDevicesAndAmbient());
     s.grinderObserverStop = client.grinder.observe();
     const subscribedClient = client;
@@ -3354,13 +3357,21 @@ function renderDevicesAndAmbient() {
     s.grinderOperationPending = true;
   else if ((!grinder?.observation || grinder.observation === "ready") && grinder?.connected && grinder.state === "idle")
     s.grinderOperationPending = false;
-  if (!uncertainGrinder && !s.grinderOperationPending)
+  const ambientState = isSleep || isWater;
+  const confirmedBusy = !uncertainGrinder && grinder?.connected &&
+    Boolean(grinder.busy || grinder.operation || grinder.state === "grinding");
+  if (!uncertainGrinder && !s.grinderOperationPending) {
+    s.grinderProtectionShown = false;
     window.thisCupGrinderPanel?.closeProtection();
-  if ((isSleep || isWater) && (s.grinderOperationPending || uncertainGrinder)) {
-    // Unknown remote state must not cover Stop. This mode only observes; unlike
-    // a manual panel open, it never connects the grinder or requests readAll.
+  }
+  if (ambientState && confirmedBusy) {
     ambient.hidden = true;
-    window.thisCupGrinderPanel?.openProtection();
+    // Offer Stop once for this operation. Returning from the panel must survive
+    // the next snapshot, including a disconnect before idle is confirmed.
+    if (!s.grinderProtectionShown && window.thisCupGrinderPanel) {
+      s.grinderProtectionShown = true;
+      window.thisCupGrinderPanel.openProtection();
+    }
     return;
   }
   if (!isSleep && !isWater) {
