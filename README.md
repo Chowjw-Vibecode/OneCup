@@ -8,8 +8,8 @@
 
 | 下载内容 | 国内下载 | GitHub 下载 | 安装说明 |
 | --- | --- | --- | --- |
-| **OneCup 皮肤 0.2.43** | [发行页](https://gitee.com/chowjw/OneCup/releases/tag/v0.2.43) · [皮肤 ZIP](https://gitee.com/chowjw/OneCup/releases/download/v0.2.43/onecup-0.2.43.zip) | [皮肤 ZIP](https://github.com/Chowjw-Vibecode/OneCup/releases/download/v0.2.43/onecup-0.2.43.zip) | [皮肤安装](#安装) |
-| **小方 · CRYSTAL 磨豆机插件 0.2.1** | [发行页](https://gitee.com/chowjw/decaid-plugin-crystal-grinder/releases/tag/v0.2.1) · [插件 ZIP](https://gitee.com/chowjw/decaid-plugin-crystal-grinder/releases/download/v0.2.1/thiscup-crystal.reaplugin.zip) | [发行页](https://github.com/Chowjw-Vibecode/decaid-plugin-crystal-grinder/releases/tag/v0.2.1) · [插件 ZIP](https://github.com/Chowjw-Vibecode/decaid-plugin-crystal-grinder/releases/download/v0.2.1/thiscup-crystal.reaplugin.zip) | [插件安装与入口](https://github.com/Chowjw-Vibecode/decaid-plugin-crystal-grinder#下载与安装) |
+| **OneCup 皮肤 0.2.44** | [发行页](https://gitee.com/chowjw/OneCup/releases/tag/v0.2.44) · [皮肤 ZIP](https://gitee.com/chowjw/OneCup/releases/download/v0.2.44/onecup-0.2.44.zip) | [皮肤 ZIP](https://github.com/Chowjw-Vibecode/OneCup/releases/download/v0.2.44/onecup-0.2.44.zip) | [皮肤安装](#安装) |
+| **小方 · CRYSTAL 磨豆机插件 0.2.2** | [发行页](https://gitee.com/chowjw/decaid-plugin-crystal-grinder/releases/tag/v0.2.2) · [插件 ZIP](https://gitee.com/chowjw/decaid-plugin-crystal-grinder/releases/download/v0.2.2/thiscup-crystal.reaplugin.zip) | [发行页](https://github.com/Chowjw-Vibecode/decaid-plugin-crystal-grinder/releases/tag/v0.2.2) · [插件 ZIP](https://github.com/Chowjw-Vibecode/decaid-plugin-crystal-grinder/releases/download/v0.2.2/thiscup-crystal.reaplugin.zip) | [插件安装与入口](https://github.com/Chowjw-Vibecode/decaid-plugin-crystal-grinder#下载与安装) |
 
 ## 设计思路
 
@@ -50,11 +50,17 @@
 
 ## 安装
 
-1. 下载皮肤包 **onecup-0.2.43.zip**，保留 ZIP 格式，在 Decaid 的皮肤管理中安装并选用「这一杯 · OneCup」。
+1. 下载皮肤包 **onecup-0.2.44.zip**，保留 ZIP 格式，在 Decaid 的皮肤管理中安装并选用「这一杯 · OneCup」。
 2. 使用蓝牙秤时，在准备页打开「蓝牙秤」，选择要连接的秤。连接成功后会记住主秤。
-3. 需要联动小方或 Crystal 磨豆机时，请安装[独立磨豆机插件 0.2.1](https://github.com/Chowjw-Vibecode/decaid-plugin-crystal-grinder#下载与安装)。推荐 **Plugins → Plugin actions → Install plugin → GitHub Release**：Repository 填 `Chowjw-Vibecode/decaid-plugin-crystal-grinder`，Asset name 填 `thiscup-crystal.reaplugin.zip` 或留空，并开启 Decaid 自动检查更新。国内 ZIP 手装方式见插件说明；皮肤更新不替换控制器。
+3. 需要联动小方或 Crystal 磨豆机时，请安装[独立磨豆机插件 0.2.2](https://github.com/Chowjw-Vibecode/decaid-plugin-crystal-grinder#下载与安装)。推荐 **Plugins → Plugin actions → Install plugin → GitHub Release**：Repository 填 `Chowjw-Vibecode/decaid-plugin-crystal-grinder`，Asset name 填 `thiscup-crystal.reaplugin.zip` 或留空，并开启 Decaid 自动检查更新。国内 ZIP 手装方式见插件说明；皮肤更新不替换控制器。
 
 [本版更新说明](https://gitee.com/chowjw/OneCup/releases) · [皮肤源码](skin) · [磨豆机插件独立仓库](https://github.com/Chowjw-Vibecode/decaid-plugin-crystal-grinder)
+
+## 0.2.44
+
+- 首页和品鉴页右上角新增历史记录入口。首页打开最近一杯，品鉴页打开当前杯，返回后保留正在填写的评价。
+- 修复返回首页后研磨面板反复弹出的问题。
+- 小方磨豆机按磨豆机和咖啡方案分开保存研磨参数，保存后会核对读回值。「读取其他方案」可以列出仍可读的记录。设备暂时读不到参数时，界面会标明上次设置。
 
 ## 0.2.43
 
