@@ -46,7 +46,12 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetchImpl(base + path, { method, headers: { Accept:'application/json', ...(body !== undefined ? {'Content-Type':'application/json'} : {}) }, body: body === undefined ? undefined : JSON.stringify(body), signal:controller.signal, cache:'no-store' });
-      const data = await response.json().catch(() => null);
+      const data = await response.json().catch(() => {
+        if (response.ok && method === 'GET' && path.startsWith('/store/')) {
+          throw new GrinderError('研磨方案库返回的数据无法识别', 'recipe_store_unavailable');
+        }
+        return null;
+      });
       if (!response.ok) throw new GrinderError(data?.error || `小方接口返回 ${response.status}`, data?.code || `http_${response.status}`);
       if (data?.ok === false) throw new GrinderError(data.error || '小方未完成操作', data.code || 'device_rejected');
       return data;
@@ -293,73 +298,144 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
     finally { if(token===generation)operation=null; await getState().catch(() => {}); }
   }
   async function readAll() { if(!cached?.deviceId)await getState();const deviceId=selectedId();return run('reading',async token=>waitForOperation(await command('readAll',{deviceId}),token,deviceId)); }
-  // One record per profile prevents a stale client from replacing another
-  // profile's recipe. The old collection remains read-only, without migration.
-  const legacyRecipePath = '/store/thiscup/crystalRecipes';
-  const recipeNamespace = '/store/thiscup-crystal-recipes-v2';
-  const previousRecipeNamespace = '/store/thiscup-crystal-recipes';
-  const unavailableRecipeSources = new Set();
-  const recordKey = profileId => 'p-'+Array.from(profileId,c=>c.codePointAt(0).toString(16)).join('-');
-  const deviceRecordKey=(deviceId,profileId)=>'d-'+Array.from(deviceId,c=>c.codePointAt(0).toString(16)).join('-')+'--'+recordKey(profileId);
-  const recordPath = (identity,deviceId,namespace=recipeNamespace) => `${namespace}/${deviceRecordKey(deviceId,identity.profileId)}`;
-  async function readPreviousRecipes(path) {
-    const source = path.startsWith(legacyRecipePath) ? legacyRecipePath : path.includes('?full=1') ? `${previousRecipeNamespace}:list` : `${previousRecipeNamespace}:item`;
-    try { const value = await request(path); unavailableRecipeSources.delete(source); if(source===`${previousRecipeNamespace}:list`)unavailableRecipeSources.delete(`${previousRecipeNamespace}:item`); return value; }
-    catch (error) {
-      // Decaid's legacy storage error can omit CORS headers. In that case
-      // the WebView rejects fetch without exposing the HTTP 500. Only the
-      // legacy reads are optional; errors from the current store still surface.
-      if (error.code !== 'http_500' && !(error instanceof TypeError)) throw error;
-      unavailableRecipeSources.add(source);
-      return null;
+  const recipeStore = '/store/thiscup-crystal-recipes-v3';
+  const oldStores = ['/store/thiscup-crystal-recipes', '/store/thiscup-crystal-recipes-v2'];
+  const legacyMapPath = '/store/thiscup/crystalRecipes';
+  const isMap = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const storeUnavailable = () => new GrinderError('研磨方案库未能完整读取，请重试', 'recipe_store_unavailable');
+  let recipeListStatus = null;
+
+  // Hive stores the UTF-8 key length in one byte. Hash each full ID with
+  // FNV-1a 64 using browser primitives available on plain LAN HTTP.
+  function fingerprint(id) {
+    let hash = 0xcbf29ce484222325n;
+    for (const byte of new TextEncoder().encode(JSON.stringify(id))) {
+      hash = BigInt.asUintN(64, (hash ^ BigInt(byte)) * 0x100000001b3n);
     }
+    return hash.toString(16).padStart(16, '0');
   }
-  const isMap = value => value && typeof value==='object' && !Array.isArray(value);
-  const linkedRecord = (record,identity,version) => record?.schemaVersion===version && record.profileId===identity.profileId;
-  async function legacyRecipeMap() {
-    const result = await readPreviousRecipes(legacyRecipePath);
-    return isMap(result) ? result : {};
+  const recipeKey = (deviceId, profileId) => `d-${fingerprint(deviceId)}-p-${fingerprint(profileId)}`;
+  const oldEncode = id => Array.from(id, c => c.codePointAt(0).toString(16)).join('-');
+  const oldProfileKey = id => 'p-' + oldEncode(id);
+  const oldDeviceKey = (deviceId, profileId) => `d-${oldEncode(deviceId)}--${oldProfileKey(profileId)}`;
+  const matchesIdentity = (record, deviceId, profileId) =>
+    record?.schemaVersion === 4 && record.deviceId === deviceId && record.profileId === profileId;
+  const readStore = path => request(path, 'GET', undefined, 8000);
+
+  async function readLinked(path, deviceId, profileId) {
+    try {
+      const record = await readStore(path);
+      if (record === null) return null;
+      if (matchesIdentity(record, deviceId, profileId)) return validateGrinderConfig(record.config);
+    } catch {
+      // A failed read or malformed record cannot prove absence. A readable
+      // older copy can still supply this exact grinder/profile combination.
+    }
+    return undefined;
   }
+
   async function getRecipe(profile) {
     const identity = profileIdentity(profile);
     if (!identity) return null;
-    if(!cached)await getState();
-    if(!cached?.deviceId)return null;
-    const deviceId=selectedId();
-    let record=await request(recordPath(identity,deviceId));
-    if (!record) record=await readPreviousRecipes(recordPath(identity,deviceId,previousRecipeNamespace));
-    sameDevice(await getState(),deviceId);
-    return linkedRecord(record,identity,4)&&record.deviceId===deviceId?clone(record.config||null):null;
-  }
-  async function listRecipes() {
-    if(!cached)await getState();
-    const deviceId=cached?.deviceId;
-    const [legacy,previous,current]=await Promise.all([legacyRecipeMap(),readPreviousRecipes(`${previousRecipeNamespace}?full=1`),request(`${recipeNamespace}?full=1`)]);
-    const recipes=new Map(Object.entries(legacy).filter(([,v])=>v?.config&&v?.title).map(([key,v])=>[key,{...clone(v),key,legacy:true}]));
-    for(const [storageKey,record] of Object.entries({...isMap(previous)?previous:{},...isMap(current)?current:{}})) {
-      if(typeof record?.profileId!=='string'||!record.config||!record.title)continue;
-      if(record.schemaVersion===3&&storageKey===recordKey(record.profileId))recipes.set(storageKey,{...clone(record),key:storageKey,legacy:true});
-      if(record.schemaVersion===4&&record.deviceId===deviceId&&storageKey===deviceRecordKey(deviceId,record.profileId))recipes.set(storageKey,{...clone(record),key:storageKey,legacy:false});
+    if (!cached) await getState();
+    if (!cached?.deviceId) return null;
+    const deviceId = selectedId(), {profileId} = identity;
+    const current = await readLinked(`${recipeStore}/${recipeKey(deviceId, profileId)}`, deviceId, profileId);
+    let results = [current];
+    if (!current) {
+      const key = oldDeviceKey(deviceId, profileId);
+      const older = await Promise.all(oldStores.map(store => readLinked(`${store}/${key}`, deviceId, profileId)));
+      results = [current, ...older.reverse()];
     }
-    if(deviceId)sameDevice(await getState(),deviceId);
+    sameDevice(await getState(), deviceId);
+    const config = results.find(Boolean);
+    if (config) return config;
+    if (results.includes(undefined)) throw storeUnavailable();
+    return null;
+  }
+
+  // null means a valid record for another grinder. undefined means that this
+  // entry cannot be trusted and the list must be marked as partially read.
+  function listEntry(store, key, record, deviceId) {
+    if (!isMap(record?.config) || typeof record.title !== 'string' || !record.title) return undefined;
+    const otherDevice = record.deviceId != null && record.deviceId !== deviceId;
+    if (store === legacyMapPath) {
+      return otherDevice ? null : ['legacy:' + key, {...record, key, legacy:true}];
+    }
+    const {profileId} = record;
+    if (typeof profileId !== 'string' || !profileId) return undefined;
+    if (store !== recipeStore && record.schemaVersion === 3 && key === oldProfileKey(profileId)) {
+      return otherDevice ? null : ['unlinked:' + profileId, {...record, key, legacy:true}];
+    }
+    if (record.schemaVersion !== 4 || typeof record.deviceId !== 'string' || !record.deviceId) return undefined;
+    const expectedKey = store === recipeStore ? recipeKey(record.deviceId, profileId) : oldDeviceKey(record.deviceId, profileId);
+    if (key !== expectedKey) return undefined;
+    if (otherDevice) return null;
+    try {
+      validateGrinderConfig(record.config);
+    } catch {
+      return undefined;
+    }
+    return ['linked:' + profileId, {...record, key, legacy:false}];
+  }
+
+  async function listRecipes() {
+    if (!cached) await getState();
+    const deviceId = cached?.deviceId;
+    const stores = [legacyMapPath, ...oldStores, recipeStore];
+    const sources = await Promise.allSettled(stores.map(store => readStore(store === legacyMapPath ? store : store + '?full=1')));
+    sameDevice(await getState(), deviceId);
+    const recipes = new Map();
+    let readable = 0, invalidRecords = false;
+    for (const [index, source] of sources.entries()) {
+      if (source.status !== 'fulfilled') continue;
+      const store = stores[index];
+      // The oldest collection was held in one optional key. An absent key
+      // returns JSON null. All namespace lists must return an object.
+      const entries = store === legacyMapPath && source.value === null ? {} : source.value;
+      if (!isMap(entries)) continue;
+      readable++;
+      for (const [key, record] of Object.entries(entries)) {
+        const entry = listEntry(store, key, record, deviceId);
+        // A newer record may supersede only the same verified identity.
+        if (entry) recipes.set(...entry);
+        else if (entry === undefined) invalidRecords = true;
+      }
+    }
+    if (!readable) {
+      recipeListStatus = 'unavailable';
+      throw storeUnavailable();
+    }
+    recipeListStatus = readable === sources.length && !invalidRecords ? 'complete' : 'partial';
     return [...recipes.values()];
   }
+
   async function saveRecipe(profile, input, {beforeSend}={}) {
     const identity = profileIdentity(profile);
     if (!identity) throw new GrinderError('请先从方案库选择曲线，再保存研磨方案', 'missing_profile_identity');
-    if(!cached)await getState();
-    const deviceId=selectedId(),{profileId,title}=identity,config=validateGrinderConfig(input);
-    const record={schemaVersion:4,deviceId,profileId,title,config,updatedAt:new Date(now()).toISOString()};
-    sameDevice(await getState(),deviceId);beforeSend?.();
-    await request(recordPath(identity,deviceId), 'POST', record);
-    const saved = await request(recordPath(identity,deviceId));
-    if (!linkedRecord(saved,identity,4)||saved.deviceId!==deviceId||saved.title!==title||Object.keys(config).some(field=>saved.config?.[field]!==config[field]))throw new GrinderError('研磨方案保存后读回不一致，请重新读取','recipe_unconfirmed');
-    sameDevice(await getState(),deviceId);
+    if (!cached) await getState();
+    const deviceId = selectedId(), {profileId, title} = identity, config = validateGrinderConfig(input);
+    const path = `${recipeStore}/${recipeKey(deviceId, profileId)}`;
+    const existing = await readStore(path).catch(() => { throw storeUnavailable(); });
+    if (existing !== null && !matchesIdentity(existing, deviceId, profileId)) {
+      throw new GrinderError('保存位置已有其他身份的记录，请保留草稿', 'recipe_identity_conflict');
+    }
+    const record = {schemaVersion:4, deviceId, profileId, title, config, updatedAt:new Date(now()).toISOString()};
+    sameDevice(await getState(), deviceId);
+    beforeSend?.();
+    await request(path, 'POST', record);
+    const saved = await readStore(path).catch(() => null);
+    if (!matchesIdentity(saved, deviceId, profileId) || saved.title !== title || saved.updatedAt !== record.updatedAt ||
+        Object.keys(config).some(field => saved.config?.[field] !== config[field])) {
+      throw new GrinderError('研磨方案保存后读回不一致，请重新读取', 'recipe_unconfirmed');
+    }
+    sameDevice(await getState(), deviceId);
     return clone(saved);
   }
   return { getState, observe, refreshObservation, listDevices, selectDevice, renameDevice, connect, readAll, apply, start, stop, getRecipe, listRecipes, saveRecipe,
     subscribe(fn) { listeners.add(fn); if (cached) fn(clone(cached)); return () => listeners.delete(fn); },
-    get previousRecipesUnavailable() { return unavailableRecipeSources.size > 0; },
+    get recipeListStatus() { return recipeListStatus; },
+    get previousRecipesUnavailable() { return recipeListStatus === 'partial' || recipeListStatus === 'unavailable'; },
     get cachedState() { return clone(cached); }
   };
 }

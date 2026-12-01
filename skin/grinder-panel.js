@@ -14,6 +14,8 @@ Object.assign(GP_TEXT.zh,{savedTo:'已保存到',savedAfterChange:'当前曲线�
 Object.assign(GP_TEXT.en,{savedTo:'Saved to',savedAfterChange:'The current profile changed. Go back and reopen the grinder.',saveNeedsProfile:'Retry saving recipe',legacyRecipe:'Legacy · Unlinked',profileChanged:'The profile changed or has a conflict. Go back and reopen the grinder. Your draft has not been applied.'});
 Object.assign(GP_TEXT.zh,{changeDevice:'更换磨豆机',chooseDevice:'选择磨豆机',deviceName:'磨豆机名称',rename:'改名',saveName:'保存名称',scan:'扫描设备',noDevices:'未发现磨豆机',choose:'使用这台',emptyGuide:'在研磨页保存方案后，可在这里借用。',selectedDevice:'当前选择',unknownDevice:'选择磨豆机',deviceChanged:'设备已切换，正在读取对应方案',nameRequired:'请输入名称（最多24个字）',deviceConflict:'设备已切换，请确认当前磨豆机后再操作'});
 Object.assign(GP_TEXT.en,{changeDevice:'Change grinder',chooseDevice:'Choose a grinder',deviceName:'Grinder name',rename:'Rename',saveName:'Save name',scan:'Scan',noDevices:'No grinders found',choose:'Use this grinder',emptyGuide:'Save a grind recipe to a profile to reuse it here.',selectedDevice:'Selected',unknownDevice:'Choose a grinder',deviceChanged:'Grinder changed. Loading its recipe…',nameRequired:'Enter a name (up to 24 characters)',deviceConflict:'The selected grinder changed. Check the device before continuing.'});
+Object.assign(GP_TEXT.zh,{recipeUnread:'曲线方案暂时无法读取',partialRecipes:'部分研磨方案暂时无法读取',unavailableRecipes:'研磨方案列表暂时无法读取',retryRecipes:'请稍后重新打开方案列表。'});
+Object.assign(GP_TEXT.en,{recipeUnread:'Profile recipe unavailable',partialRecipes:'Some grind recipes are unavailable',unavailableRecipes:'Grind recipes are unavailable',retryRecipes:'Reopen the recipe list to try again.'});
 const GP_ERRORS = {
   gap_too_small: ['刀距过近，拒绝启动。', 'Burr gap too small. Start refused.'],
   invalid_config: ['请检查刀盘间距、转速和研磨模式，数值须为允许范围内的整数。', 'Check the burr gap, speeds and grinding mode. Enter whole numbers within the allowed ranges.'],
@@ -40,6 +42,8 @@ const GP_ERRORS = {
   missing_fence: ['请先读取磨豆机状态，再应用或开始；如仍失败，请更新配套插件。', 'Read the grinder status before applying settings or starting. Update the companion plugin if this persists.'],
   missing_profile_identity: ['无法唯一匹配当前曲线，请在方案库中确认后保存。研磨参数已保留。', 'The current profile could not be uniquely identified. Select it in the library, then save. Your grind settings are unchanged.'],
   settings_unconfirmed: ['设备读回与请求参数不一致，请重新读取；未确认应用成功。', 'Grinder readings do not match the requested settings. Read its status again; application is unconfirmed.'],
+  recipe_store_unavailable: ['研磨方案存储暂时无法读取。', 'Grind recipe storage is unavailable.'],
+  recipe_identity_conflict: ['保存位置与已有方案身份不符，请重新读取。', 'The stored recipe identity does not match. Read it again.'],
   recipe_unconfirmed: ['研磨方案保存后读回不一致，请重新读取。', 'The saved grind recipe could not be verified. Load it again before using it.'],
   grinder_error: ['研磨操作未完成，请读取磨豆机状态后再试。', 'The grinder action could not be completed. Read its status before trying again.']
 };
@@ -73,7 +77,7 @@ export function mountGrinderUI(container,{client,getWorkflow,getProfileIdentity=
   const priorFocus=document.activeElement;
   let disposed=false, busy=false, polling=false, state=api.cachedState||null, draft={}, dirty=false, note=t('loading'), failure='', recipes=[], view='main', editKey=null, editValue='', editFresh=true;
   let recipeLoaded=false,draftOwned=false,readbackSeeded=false,previousSettings=false;
-  let connectionFailed=false, initializing=true;
+  let connectionFailed=false, initializing=true, recipePending=false, recipeUnavailable=false, recipeListStatus='complete';
   let confirmedBadge=null, badgeDeadline=0, badgeTimer=null;
   let devices=[], deviceCandidate=null, renameId=null, renameValue='', activeDeviceId=null, deviceRevision=0, switchingDevice=false;
   const deviceDrafts=new Map();
@@ -81,18 +85,35 @@ export function mountGrinderUI(container,{client,getWorkflow,getProfileIdentity=
   const deviceCaption=()=>devicePending()?t('loading'):`${activeDeviceId?activeDeviceId.split(':').slice(-2).join(':').toUpperCase():''} · ${t(connected()?'connected':'disconnected')}`;
   const deviceLabel=()=>devicePending()?(lang==='en'?'Switching grinder…':'正在切换磨豆机…'):state?.deviceAlias||state?.deviceName||devices.find(d=>d.id===activeDeviceId)?.alias||devices.find(d=>d.id===activeDeviceId)?.name||t('unknownDevice');
   const deviceBlocked=()=>devicePending()||busy||Boolean(state?.busy)||running()||Boolean(machineControl?.active());
-  function rememberDraft(){if(activeDeviceId&&Object.keys(draft).length)deviceDrafts.set(activeDeviceId,{draft:gpCopy(draft),dirty,recipeLoaded,draftOwned,readbackSeeded,previousSettings});}
-  async function loadDeviceState(initial){
-    if((initial?.deviceId||null)!==activeDeviceId){recipes=[];if(view==='recipes')view='main';}
-    const revision=++deviceRevision;rememberDraft();state=initial;activeDeviceId=initial?.deviceId||null;
+  function loadDeviceState(initial){
+    const revision=++deviceRevision;
+    if(activeDeviceId&&draftOwned)deviceDrafts.set(activeDeviceId,{draft:gpCopy(draft),dirty,recipeLoaded});
+    if((initial?.deviceId||null)!==activeDeviceId){
+      recipes=[];recipeListStatus='complete';failure='';
+      if(view==='recipes'||view==='keypad')view='main';
+    }
+    state=initial;activeDeviceId=initial?.deviceId||null;
     const kept=activeDeviceId&&deviceDrafts.get(activeDeviceId);
-    draft={};dirty=false;recipeLoaded=false;draftOwned=false;readbackSeeded=false;previousSettings=false;
-    if(kept){({draft,dirty,recipeLoaded,draftOwned,readbackSeeded,previousSettings}=gpCopy(kept));note=dirty?t('draft'):connectionNote();return;}
-    const recipe=profileId?await api.getRecipe(recipeProfile):null;
-    if(disposed||revision!==deviceRevision||activeDeviceId!==(initial?.deviceId||null))return;
-    recipeLoaded=Boolean(usableConfig(recipe));previousSettings=!recipeLoaded&&initial?.configSource==='saved'&&Boolean(usableConfig(initial.config));
-    draft=gpCopy(recipeLoaded?recipe:previousSettings?initial.config:{bootMode:GP_MODES.includes(initial?.config?.bootMode)?initial.config.bootMode:'manual'});
-    seedReadback(initial);note=initial?.available===false?t('unavailableNote'):connectionNote();
+    draftOwned=Boolean(kept);dirty=Boolean(kept?.dirty);recipeLoaded=Boolean(kept?.recipeLoaded);
+    readbackSeeded=false;previousSettings=false;recipeUnavailable=false;
+    draft=kept?gpCopy(kept.draft):{bootMode:GP_MODES.includes(initial?.config?.bootMode)?initial.config.bootMode:'manual'};
+    syncDeviceSettings(initial);
+    note=dirty?t('draft'):initial?.available===false?t('unavailableNote'):connectionNote();
+    // Device readings are independent of the profile store. A slow lookup may
+    // update this device only, and must preserve any draft the user has edited.
+    recipePending=Boolean(profileId&&(!api.listDevices||activeDeviceId));
+    if(recipePending)void loadProfileRecipe(revision);
+    render();
+  }
+  async function loadProfileRecipe(revision){
+    let recipe, unavailable=false;
+    try{recipe=await api.getRecipe(recipeProfile);}catch{unavailable=true;}
+    if(disposed||revision!==deviceRevision)return;
+    recipePending=false;recipeUnavailable=unavailable;
+    if(!draftOwned&&usableConfig(recipe)){
+      draft=gpCopy(recipe);recipeLoaded=true;previousSettings=false;readbackSeeded=false;note=connectionNote();
+    }
+    render();
   }
   async function showDevices(scan=false){devices=await api.listDevices({scan});deviceCandidate=activeDeviceId||devices.find(d=>d.selected)?.id||null;view='devices';}
 
@@ -108,43 +129,39 @@ export function mountGrinderUI(container,{client,getWorkflow,getProfileIdentity=
   const blocked=()=>devicePending()||!compatible()||busy||Boolean(state?.busy)||running()||uncertain();
   const usableConfig=value=>value&&Object.entries(GP_FIELDS).every(([key,{max}])=>Number.isInteger(value[key])&&value[key]>0&&value[key]<=max)&&GP_MODES.includes(value.bootMode);
   const configComplete=()=>Boolean(usableConfig(draft));
+  const saveBlocked=()=>devicePending()||recipePending||busy||running()||!profile||(!profileId&&!refreshProfileLibrary)||!configComplete();
+  const commandBlocked=()=>recipePending||!connected()||blocked()||!configComplete();
   const notify=(message)=>{note=message; failure=''; onNotice(message);};
   const cleanConfig=()=>({grindSize:Number(draft.grindSize),motorRpm:Number(draft.motorRpm),feedRpm:Number(draft.feedRpm),bootMode:draft.bootMode});
   const validReadback=next=>next?.parametersConfirmed!==false&&['targetAngle','motorRpm','feedRpm'].every(key=>Number.isInteger(next?.values?.[key])&&next.values[key]>0);
-  function seedReadback(next,{explicit=false}={}){
-    if(recipeLoaded||draftOwned||(!explicit&&readbackSeeded)||!next?.connected||next.initialized===false||!validReadback(next))return false;
-    const values=next.values||{},valid=(value,max)=>typeof value==='number'&&Number.isInteger(value)&&value>=0&&value<=max;
-    // Target is the requested setting; servoAngle is the measured position and
-    // may differ by 1–2 μm. A power-on all-zero position is still unknown.
-    let gap=valid(values.targetAngle,1500)?values.targetAngle:values.servoAngle;
-    if(gap===0&&values.servoAngle===0&&next.setting==null)gap=null;
-    if(!valid(gap,1500)||!valid(values.motorRpm,1500)||!valid(values.feedRpm,150))return false;
-    // 1/2/3 are start modes. 4 is Stop and 5 is Adjust, never mode selections.
-    const mode=({1:'manual',2:'timed',3:'smart'})[values.bootSign]
-      ||(GP_MODES.includes(draft.bootMode)?draft.bootMode:GP_MODES.includes(next.config?.bootMode)?next.config.bootMode:'manual');
-    draft={grindSize:gap,motorRpm:values.motorRpm,feedRpm:values.feedRpm,bootMode:mode};
-    readbackSeeded=true;previousSettings=false;dirty=false;return true;
+  function syncDeviceSettings(next){
+    if(recipeLoaded||draftOwned)return false;
+    const values=next?.values||{};
+    // 4 and 5 mean stop and adjust. Only the three start modes are selectable.
+    const bootMode=({1:'manual',2:'timed',3:'smart'})[values.bootSign]
+      ||(GP_MODES.includes(next?.config?.bootMode)?next.config.bootMode:draft.bootMode);
+    const measured={grindSize:values.targetAngle,motorRpm:values.motorRpm,feedRpm:values.feedRpm,bootMode};
+    const confirmed=Boolean(next?.connected&&next.initialized!==false&&validReadback(next)&&usableConfig(measured));
+    const saved=next?.configSource==='saved'&&usableConfig(next.config)?next.config:null;
+    // Defaults and partial registers cannot fill missing fields. A previously
+    // confirmed value stays labelled as historical when confirmation is lost.
+    const config=confirmed?measured:saved;
+    const changed=confirmed!==readbackSeeded||(config&&(!confirmed&&!previousSettings||Object.keys(measured).some(key=>config[key]!==draft[key])));
+    if(config)draft=gpCopy(config);
+    previousSettings=!confirmed&&Boolean(saved||previousSettings||readbackSeeded);
+    readbackSeeded=confirmed;
+    return Boolean(changed);
   }
-  function connectionNote(){return !connected()?t('disconnected'):recipeLoaded?t('connectedRecipe'):previousSettings?t('previousSettings'):readbackSeeded&&validReadback(state)?t('connectedRead'):t('needsSettings');}
+  function connectionNote(){return previousSettings?t('previousSettings'):!connected()?t('disconnected'):recipeLoaded?t('connectedRecipe'):readbackSeeded?t('connectedRead'):t('needsSettings');}
   function finishClose(){
     if(disposed)return; disposed=true; clearInterval(timer); clearTimeout(badgeTimer); unsubscribe?.(); root.removeEventListener('click',click); root.removeEventListener('input',input); root.removeEventListener('keydown',keydown); root.remove(); onClose(); if(priorFocus?.isConnected)priorFocus.focus();
   }
   function acceptState(next){
     if(disposed||!next)return;
-    // Initial/switch recipe lookup owns draft initialization. Cached/live updates
-    // must not seed a draft that the pending recipe result will then overwrite.
-    if(initializing||switchingDevice){
-      state=next;
-      // Keep safety/readback visible while the one recipe lookup owns the draft.
-      // Passive rendering never starts another lookup or seeds draft values.
-      render(true);return;
-    }
-    if(api.listDevices&&!switchingDevice&&(next.deviceId||null)!==activeDeviceId){
-      switchingDevice=true;note=t('deviceChanged');loadDeviceState(next).then(()=>{if(!disposed){failure='';render();}}).catch(e=>{failure=grinderErrorMessage(e,lang);}).finally(()=>{switchingDevice=false;if(!disposed)render();});render();return;
-    }
+    if(initializing||switchingDevice){state=next;render(true);return;}
+    if(api.listDevices&&(next.deviceId||null)!==activeDeviceId){loadDeviceState(next);return;}
     state=next;
-    if(readbackSeeded&&!validReadback(next)){readbackSeeded=false;previousSettings=true;if(!draftOwned&&!recipeLoaded&&!busy)note=connectionNote();}
-    const seeded=seedReadback(next);if(seeded&&!busy)note=connectionNote();
+    const seeded=syncDeviceSettings(next);if(seeded&&!busy)note=connectionNote();
     if(startRequested&&next.connected){
       if(next.state==='grinding'){sawGrinding=true;note=t('grinding');}
       if(sawGrinding&&next.state==='idle'&&!next.busy){
@@ -217,7 +234,7 @@ export function mountGrinderUI(container,{client,getWorkflow,getProfileIdentity=
     const displayRunning=status==='running';
     const deviceFault=state?.state==='error'&&state.error ? grinderErrorMessage({message:state.error},lang) : '';
     const feedbackError=failure||deviceFault;
-    const feedbackText=feedbackError||(displayRunning?t('grinding'):currentNote||(uncertain()?t('unconfirmed'):''));
+    const feedbackText=feedbackError||[recipeUnavailable?t('recipeUnread'):null,displayRunning?t('grinding'):currentNote].filter(Boolean).join(' · ');
     const deviceButton=root.querySelector('[data-gp=devices]');if(deviceButton){deviceButton.disabled=deviceBlocked();deviceButton.querySelector('strong').textContent=deviceLabel();deviceButton.querySelector('small').textContent=deviceCaption();}
 
     if(passive){
@@ -230,8 +247,8 @@ export function mountGrinderUI(container,{client,getWorkflow,getProfileIdentity=
       if(view==='main'){
         root.querySelectorAll('[data-gp="edit"],[data-gp="increment"],[data-gp="mode"]').forEach(el=>{el.disabled=blocked()||(el.dataset.gp==='increment'&&!Number.isFinite(draft[el.dataset.field]));});
         const recipesButton=root.querySelector('[data-gp="recipes"]');if(recipesButton)recipesButton.disabled=deviceBlocked();
-        root.querySelectorAll('[data-gp="apply"],[data-gp="start"]').forEach(el=>{el.disabled=!connected()||blocked()||!configComplete();});
-        const save=root.querySelector('[data-gp="save"]');if(save)save.disabled=devicePending()||busy||running()||!profile||(!profileId&&!refreshProfileLibrary)||!configComplete();
+        root.querySelectorAll('[data-gp="apply"],[data-gp="start"]').forEach(el=>{el.disabled=commandBlocked();});
+        const save=root.querySelector('[data-gp="save"]');if(save)save.disabled=saveBlocked();
         const read=root.querySelector('[data-gp="read"]');if(read)read.disabled=!connected()||blocked();
         const feedback=root.querySelector('.gp-feedback');if(feedback){feedback.textContent=feedbackText;feedback.classList.toggle('error',Boolean(feedbackError));}
         // A connection transition changes Connect into Start, but stable polling
@@ -250,10 +267,10 @@ export function mountGrinderUI(container,{client,getWorkflow,getProfileIdentity=
       <div class="gp-main">
         <div class="gp-toolbar"><div class="gp-mode" aria-label="${t('mode')}">${GP_MODES.map(mode=>`<button type="button" class="${draft.bootMode===mode?'selected':''}" data-gp="mode" data-mode="${mode}" aria-pressed="${draft.bootMode===mode}" ${cardDisabled}>${t(mode)}</button>`).join('')}</div><button type="button" class="gp-link" data-gp="recipes" ${deviceBlocked()?'disabled':''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 3h9v12H3V6Zm0 3V3h7l2 3h8v3"/></svg>${t('other')} ›</button></div>
         <div class="gp-parameters"><p class="gp-feedback ${feedbackError?'error':''}" role="status">${gpEscape(feedbackText)}</p>${Object.entries(GP_FIELDS).map(([key,field])=>`<div class="gp-parameter-row"><label>${t(field.label)}</label><button class="gp-round" type="button" data-gp="increment" data-field="${key}" data-delta="-1" aria-label="${lang==='zh'?'减少':'Decrease '}${t(field.label)}" ${blocked()||!Number.isFinite(draft[key])?'disabled':''}>−</button><button type="button" class="gp-parameter ${dirty?'is-draft':''}" data-gp="edit" data-field="${key}" ${cardDisabled}><strong>${draft[key]!=null?gpEscape(draft[key]):'—'}</strong><small>${field.unit}</small><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16-1 5 5-1L21 7l-4-4L4 16Zm11-11 4 4"/></svg></button><button class="gp-round" type="button" data-gp="increment" data-field="${key}" data-delta="1" aria-label="${lang==='zh'?'增加':'Increase '}${t(field.label)}" ${blocked()||!Number.isFinite(draft[key])?'disabled':''}>+</button></div>`).join('')}</div>
-        ${draft.bootMode==='timed'?`<p class="gp-timed-note">${t('timedNote')}</p>`:''}<div class="gp-save-actions"><button type="button" class="gp-button" data-gp="apply" ${!connected()||blocked()||!configComplete()?'disabled':''}>${t('apply')}</button><button type="button" class="gp-link gp-save" data-gp="save" ${devicePending()||busy||running()||!profile||(!profileId&&!refreshProfileLibrary)||!configComplete()?'disabled':''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v19l-7-5-7 5V3Z"/></svg><span>${t(profileId?'save':'saveNeedsProfile')}<small>${profileTitle}${activeDeviceId?' · '+gpEscape(deviceLabel()):''}</small></span></button></div>
+        ${draft.bootMode==='timed'?`<p class="gp-timed-note">${t('timedNote')}</p>`:''}<div class="gp-save-actions"><button type="button" class="gp-button" data-gp="apply" ${commandBlocked()?'disabled':''}>${t('apply')}</button><button type="button" class="gp-link gp-save" data-gp="save" ${saveBlocked()?'disabled':''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v19l-7-5-7 5V3Z"/></svg><span>${t(profileId?'save':'saveNeedsProfile')}<small>${profileTitle}${activeDeviceId?' · '+gpEscape(deviceLabel()):''}</small></span></button></div>
       </div>
       <div class="gp-live"><span>${t('live')}</span><div><small>${t('gap')}</small><strong>${gpEscape(gapReading)}</strong></div><div><small>${t('rpm')}</small><strong>${gpEscape(rpmReading)}</strong></div><div><small>${t('feed')}</small><strong>${gpEscape(feedReading)}</strong></div><button type="button" class="gp-link" data-gp="read" ${!connected()||blocked()?'disabled':''}>${t('read')} ↻</button></div>
-      <footer class="gp-footer"><button type="button" class="gp-back" data-gp="close">‹　${t('back')}</button><div class="gp-run-actions">${!connected()?`<button type="button" class="gp-button gp-primary" data-gp="connect" ${busy||state?.available===false?'disabled':''}>${t('connect')}</button>`:`<button type="button" class="gp-button gp-primary" data-gp="start" ${blocked()||!configComplete()?'disabled':''}>▷　${t('start')}</button>`}<button type="button" class="gp-button gp-stop" data-gp="stop" ${!showStop()?'hidden':''} ${!canStop()?'disabled':''}>■ ${t('stop')}</button></div></footer>
+      <footer class="gp-footer"><button type="button" class="gp-back" data-gp="close">‹　${t('back')}</button><div class="gp-run-actions">${!connected()?`<button type="button" class="gp-button gp-primary" data-gp="connect" ${busy||state?.available===false?'disabled':''}>${t('connect')}</button>`:`<button type="button" class="gp-button gp-primary" data-gp="start" ${commandBlocked()?'disabled':''}>▷　${t('start')}</button>`}<button type="button" class="gp-button gp-stop" data-gp="stop" ${!showStop()?'hidden':''} ${!canStop()?'disabled':''}>■ ${t('stop')}</button></div></footer>
       ${view==='recipes'?recipeHTML():''}${view==='devices'?devicesHTML():''}${view==='rename'?renameHTML():''}${view==='keypad'?keypadHTML():''}${connectionFailed?`<div class="gp-error-modal" role="alertdialog" aria-label="${t('failed')}"><div><h3>${lang==='zh'?'无法连接磨豆机':'Could not connect to the grinder'}</h3><p>${gpEscape(failure||t('disconnected'))}</p><footer>${stopHTML()}<button class="gp-button" data-gp="dismiss-error">${t('cancel')}</button><button class="gp-button gp-primary" data-gp="connect">${t('retry')}</button></footer></div></div>`:''}</section>`;
     if(machineControl){
       const stop=document.createElement('button');stop.type='button';stop.className='gp-machine-stop';stop.dataset.gp='machine-stop';
@@ -287,7 +304,17 @@ export function mountGrinderUI(container,{client,getWorkflow,getProfileIdentity=
   }
   function devicesHTML(){return `<section class="gp-subview gp-devices"><header class="gp-subheader"><h3>${t('chooseDevice')}</h3><div class="water-header-actions"><onecup-water></onecup-water><button class="gp-button" data-gp="scan-devices" ${busy?'disabled':''}>${t('scan')}</button></div><button class="gp-back" data-gp="main">← ${t('back')}</button></header><div class="gp-device-list">${devices.length?devices.map(d=>`<article class="gp-device-card ${d.id===deviceCandidate?'selected':''}"><button data-gp="device-candidate" data-id="${gpEscape(d.id)}" ${busy?'disabled':''}><strong>${gpEscape(d.alias||d.name)}</strong><small>${gpEscape(d.name)} · ${gpEscape(d.id.split(':').slice(-2).join(':').toUpperCase())}</small><span>${t(d.state==='connected'?'connected':'disconnected')}${d.id===activeDeviceId?' · '+t('selectedDevice'):''}</span></button><button class="gp-link" data-gp="rename-device" data-id="${gpEscape(d.id)}" ${busy?'disabled':''}>✎ ${t('rename')}</button></article>`).join(''):`<div class="gp-empty"><strong>${t('noDevices')}</strong><p>${lang==='zh'?'打开磨豆机，然后扫描设备。':'Turn on your grinder, then scan for devices.'}</p></div>`}</div><p class="gp-feedback error">${gpEscape(failure)}</p><footer>${stopHTML()}<button class="gp-button gp-primary" data-gp="select-device" ${!deviceCandidate||deviceBlocked()?'disabled':''}>${t('choose')}</button></footer></section>`;}
   function renameHTML(){return `<section class="gp-subview gp-rename"><header class="gp-subheader"><h3>${t('deviceName')}</h3><div class="water-header-actions"><onecup-water></onecup-water></div><button class="gp-back" data-gp="devices">← ${t('back')}</button></header><input data-device-alias maxlength="24" value="${gpEscape(renameValue)}" aria-label="${t('deviceName')}" autocomplete="off"><p class="gp-feedback error">${gpEscape(failure)}</p><footer>${stopHTML()}<button class="gp-button gp-primary" data-gp="save-device-name" ${busy?'disabled':''}>${t('saveName')}</button></footer></section>`;}
-  function recipeHTML(){return `<section class="gp-subview gp-recipe-view"><header class="gp-subheader"><h3>${t('other')}</h3><div class="water-header-actions"><onecup-water></onecup-water>${stopHTML()}</div><button type="button" class="gp-back" data-gp="main">← ${t('back')}</button></header>${recipes.length?`<input class="gp-search" data-gp-search type="search" placeholder="${t('search')}" aria-label="${t('search')}">`:""}<div class="gp-recipes">${api.previousRecipesUnavailable ? `<p role="status">${lang==='zh'?'旧研磨方案暂时无法读取，新保存的方案可正常使用。':'Previous grind recipes are unavailable. Newly saved recipes remain available.'}</p>` : ''}${recipes.length?recipes.map((r,i)=>`<button type="button" class="gp-recipe" data-gp="borrow" data-index="${i}"><strong>${gpEscape(r.title||r.key)}</strong><small>${r.legacy?`${t('legacyRecipe')} · `:''}${gpEscape(r.config?.grindSize??'—')} μm · ${gpEscape(r.config?.motorRpm??'—')} rpm · ${gpEscape(t(r.config?.bootMode||'manual'))}</small><span>↗</span></button>`).join(''):`<div class="gp-empty"><strong>${t('empty')}</strong><p>${t('emptyGuide')}</p></div>`}</div></section>`;}
+  function recipeHTML(){
+    const incomplete=recipeListStatus!=='complete';
+    const message=t(recipeListStatus==='unavailable'?'unavailableRecipes':'partialRecipes');
+    let content;
+    if(recipes.length){
+      content=(incomplete?`<p role="status">${message}</p>`:'')+recipes.map((r,i)=>`<button type="button" class="gp-recipe" data-gp="borrow" data-index="${i}"><strong>${gpEscape(r.title||r.key)}</strong><small>${r.legacy?`${t('legacyRecipe')} · `:''}${gpEscape(r.config?.grindSize??'—')} μm · ${gpEscape(r.config?.motorRpm??'—')} rpm · ${gpEscape(t(r.config?.bootMode||'manual'))}</small><span>↗</span></button>`).join('');
+    }else{
+      content=`<div class="gp-empty" role="status"><strong>${incomplete?message:t('empty')}</strong><p>${t(incomplete?'retryRecipes':'emptyGuide')}</p></div>`;
+    }
+    return `<section class="gp-subview gp-recipe-view"><header class="gp-subheader"><h3>${t('other')}</h3><div class="water-header-actions"><onecup-water></onecup-water>${stopHTML()}</div><button type="button" class="gp-back" data-gp="main">← ${t('back')}</button></header>${recipes.length?`<input class="gp-search" data-gp-search type="search" placeholder="${t('search')}" aria-label="${t('search')}">`:""}<div class="gp-recipes">${content}</div></section>`;
+  }
   function keypadHTML(){const field=GP_FIELDS[editKey];return `<div class="gp-keypad-layer"><section class="gp-keypad" role="dialog" aria-modal="true" aria-label="${t(field.label)}"><header class="gp-subheader"><h3>${t(field.label)}</h3><onecup-water></onecup-water></header><div class="gp-keypad-body"><div class="gp-keypad-reading"><strong>${gpEscape(editValue||'0')}</strong><span>${field.unit}</span><span class="gp-key-range">${t('range')} 1–${field.max} ${field.unit}</span><p data-gp-key-error role="alert"></p></div><div class="gp-keys">${['7','8','9','4','5','6','1','2','3','clear','0','delete'].map(k=>`<button type="button" data-gp="key" data-key="${k}" aria-label="${k==='delete'?(lang==='zh'?'退格':'Backspace'):k==='clear'?t('clear'):k}">${k==='clear'?'C':k==='delete'?'⌫':k}</button>`).join('')}</div></div><footer class="gp-keypad-footer">${stopHTML()}<button type="button" class="gp-button" data-gp="main">${t('cancel')}</button><button type="button" class="gp-button gp-primary" data-gp="key-done">${t('done')}</button></footer></section></div>`;}
   function keypadKey(key){if(key==='clear'){editValue='';editFresh=false;}else if(key==='delete'){editValue=editValue.slice(0,-1);editFresh=false;}else if(/^[\d.\-]$/.test(key)){editValue=(editFresh?'':editValue)+key;editFresh=false;editValue=editValue.replace(/^0+(?=\d)/,'').slice(0,5);}render();}
   async function click(event){
@@ -297,14 +324,14 @@ export function mountGrinderUI(container,{client,getWorkflow,getProfileIdentity=
     // Reject background events even if dispatched programmatically, or queued
     // before a modal opened. Stop must remain usable during every modal.
     if(layer&&command!=='stop'&&(!layer.contains(button)||['start','apply','save'].includes(command)))return;
-    if(['apply','start'].includes(command)&&(!requireCurrentProfile()||switchingDevice))return;
+    if(['apply','start'].includes(command)&&(commandBlocked()||!requireCurrentProfile()))return;
     if(command==='close'){guardDismissClick(event);finishClose();return;}
     if(command==='devices'){if(deviceBlocked())return;await action('loading',()=>showDevices());return;}
     if(command==='scan-devices'){await action('loading',()=>showDevices(true));return;}
     if(command==='device-candidate'){if(busy)return;deviceCandidate=button.dataset.id;render();return;}
     if(command==='rename-device'){renameId=button.dataset.id;const d=devices.find(d=>d.id===renameId);renameValue=d?.alias||d?.name||'';failure='';view='rename';render();root.querySelector('[data-device-alias]')?.focus();return;}
     if(command==='save-device-name'){if(!renameValue.trim()||[...renameValue.trim()].length>24){failure=t('nameRequired');render();return;}await action('loading',async()=>{await api.renameDevice(renameId,renameValue.trim());await showDevices();});return;}
-    if(command==='select-device'){if(deviceBlocked())return;await action('loading',async()=>{switchingDevice=true;try{const selected=await api.selectDevice(deviceCandidate);await loadDeviceState(selected||await api.getState());view='main';connectionFailed=false;}finally{switchingDevice=false;}},{refreshAfter:false});return;}
+    if(command==='select-device'){if(deviceBlocked())return;await action('loading',async()=>{switchingDevice=true;try{const selected=await api.selectDevice(deviceCandidate);loadDeviceState(selected||await api.getState());view='main';connectionFailed=false;}finally{switchingDevice=false;}},{refreshAfter:false});return;}
     if(command==='main'){guardDismissClick(event);view='main';render();return;}
     if(command==='dismiss-error'){guardDismissClick(event);connectionFailed=false;render();return;}
     if(command==='increment'){if(blocked())return;const k=button.dataset.field;const n=Number(draft[k]);if(!Number.isFinite(n))return;const step=k==='motorRpm'?10:1;draft[k]=Math.min(GP_FIELDS[k].max,Math.max(1,n+Number(button.dataset.delta)*step));dirty=true;draftOwned=true;note=t('draft');render();return;}
@@ -312,11 +339,24 @@ export function mountGrinderUI(container,{client,getWorkflow,getProfileIdentity=
     if(command==='key'){keypadKey(button.dataset.key);return;}
     if(command==='key-done'){const value=Number(editValue);if(editValue===''||!Number.isInteger(value)||value<=0||value>GP_FIELDS[editKey].max){root.querySelector('[data-gp-key-error]').textContent=t('invalid');return;}draft[editKey]=value;dirty=true;draftOwned=true;note=t('draft');guardDismissClick(event);view='main';render();return;}
     if(command==='mode'){draft.bootMode=button.dataset.mode;dirty=true;draftOwned=true;note=t('draft');render();return;}
-    if(command==='recipes'){if(deviceBlocked())return;const device=activeDeviceId,revision=deviceRevision;await action('loading',async()=>{const result=await api.listRecipes()||[];if(disposed||revision!==deviceRevision||device!==activeDeviceId||device!==api.cachedState?.deviceId)return;recipes=result;view='recipes';});return;}
+    if(command==='recipes'){
+      if(deviceBlocked())return;
+      const revision=deviceRevision;
+      await action('loading',async()=>{
+        let result=[],status;
+        try{result=await api.listRecipes()||[];status=api.recipeListStatus||(api.previousRecipesUnavailable?'partial':'complete');}
+        catch{status='unavailable';}
+        if(disposed||revision!==deviceRevision||(api.listDevices&&activeDeviceId!==api.cachedState?.deviceId))return;
+        recipes=result;recipeListStatus=status;view='recipes';note=dirty?t('draft'):connectionNote();
+      });
+      return;
+    }
     if(command==='borrow'){if(devicePending()||activeDeviceId!==api.cachedState?.deviceId){recipes=[];view='main';failure=t('deviceConflict');render();return;}const recipe=recipes[Number(button.dataset.index)];if(recipe?.config){draft=gpCopy(recipe.config);dirty=true;draftOwned=true;view='main';note=t('borrowed');failure='';render();}return;}
-    if(command==='connect'){connectionFailed=false;await action('connecting',async()=>{try{const next=await api.connect();if(disposed)return;if(api.listDevices&&next.deviceId!==activeDeviceId)await loadDeviceState(next);else state=next;if(!state?.connected)throw new Error(t('disconnected'));seedReadback(state,{explicit:true});notify(connectionNote());}catch(error){connectionFailed=true;throw error;}});return;}
-    if(command==='read'){await action('reading',async()=>{state=await api.readAll();const seeded=seedReadback(state,{explicit:true});notify(t(seeded?'deviceRead':recipeLoaded||draftOwned?'readKept':previousSettings?'previousSettings':'needsSettings'));});return;}
-    if(command==='save'){if(devicePending()||busy||running())return;await action('loading',async()=>{await ensureProfileBinding();await api.saveRecipe(recipeProfile,cleanConfig(),{beforeSend});recipeLoaded=true;draftOwned=true;notify(`${t('savedTo')}「${profile?.title||t('noProfile')}」${profileIsCurrent()?'':` · ${t('savedAfterChange')}`}`);});return;}
+    if(command==='connect'){connectionFailed=false;await action('connecting',async()=>{try{const next=await api.connect();if(disposed)return;if(api.listDevices&&next.deviceId!==activeDeviceId)loadDeviceState(next);else state=next;if(!state?.connected)throw new Error(t('disconnected'));syncDeviceSettings(state);notify(connectionNote());}catch(error){connectionFailed=true;throw error;}});return;}
+    if(command==='read'){await action('reading',async()=>{const revision=deviceRevision,next=await api.readAll();if(disposed||revision!==deviceRevision||(next?.deviceId||null)!==activeDeviceId)return;state=next;syncDeviceSettings(next);notify(t(recipeLoaded||draftOwned?'readKept':readbackSeeded?'deviceRead':previousSettings?'previousSettings':'needsSettings'));});return;}
+    if(command==='save'){if(saveBlocked())return;const revision=deviceRevision,config=cleanConfig();
+      const checkDevice=()=>{if(revision!==deviceRevision)throw new Error(t('deviceConflict'));beforeSend();};
+      await action('loading',async()=>{await ensureProfileBinding();checkDevice();await api.saveRecipe(recipeProfile,config,{beforeSend:checkDevice});if(disposed||revision!==deviceRevision)return;recipeUnavailable=false;recipeLoaded=true;draftOwned=true;previousSettings=false;readbackSeeded=false;notify(`${t('savedTo')}「${profile?.title||t('noProfile')}」${profileIsCurrent()?'':` · ${t('savedAfterChange')}`}`);});return;}
     if(command==='apply'){draftOwned=true;await action('applying',async()=>{await api.apply(cleanConfig(),{beforeSend,expectedWorkflow});dirty=false;notify(t('applied'));});return;}
     if(command==='start'){
       draftOwned=true;await action('starting',async()=>{startRequested=true;sawGrinding=false;idleAfterGrinding=false;startInFlight=true;try{await api.start(cleanConfig(),{beforeSend,expectedWorkflow});dirty=false;}catch(error){startRequested=false;sawGrinding=false;throw error;}finally{startInFlight=false;}if(idleAfterGrinding&&sawGrinding){notify(t('finished'));finishClose();}});return;
@@ -356,17 +396,17 @@ export function mountGrinderUI(container,{client,getWorkflow,getProfileIdentity=
       }
       if(disposed)return;
       const initial=await api.getState();if(disposed)return;
-      await loadDeviceState(initial);
+      loadDeviceState(initial);
       if (bindingError) failure=grinderErrorMessage(bindingError,lang);if(disposed)return;initializing=false;render();
       if(!observationOnly&&initial?.available!==false&&!initial?.connected){
         note=t('connecting');render();const connectedState=await api.connect();if(disposed)return;
-        if(api.listDevices&&connectedState.deviceId!==activeDeviceId)await loadDeviceState(connectedState);else state=connectedState;
+        if(api.listDevices&&connectedState.deviceId!==activeDeviceId)loadDeviceState(connectedState);else state=connectedState;
         if(!state?.connected)throw new Error(t('disconnected'));
-        seedReadback(state);note=connectionNote();
+        syncDeviceSettings(state);note=connectionNote();
       }
       if(disposed)return;
       if(!observationOnly)timer=setInterval(refresh,1500);
-    }catch(error){if(!disposed){failure=grinderErrorMessage(error,lang);connectionFailed=!connected()&&!observationOnly;if(error.code==='ambiguous_device'&&api.listDevices){connectionFailed=false;await showDevices();}if(!observationOnly)timer=setInterval(refresh,1500);}}
+    }catch(error){if(!disposed){failure=grinderErrorMessage(error,lang);connectionFailed=!connected()&&!observationOnly;if(error.code==='ambiguous_device'&&api.listDevices){try{await showDevices();connectionFailed=false;}catch(listError){failure=grinderErrorMessage(listError,lang);}}if(!observationOnly)timer=setInterval(refresh,1500);}}
     finally{initializing=false;busy=false;if(!disposed)render();}
   })();
   return {close:finishClose,destroy:finishClose,refresh,updateMachine};
