@@ -3,7 +3,7 @@
   "name": "OneCup 更新助手",
   "description": "Install official OneCup skin updates requested by the paired tablet skin.",
   "author": "Chowjw’s Vibe Coding Lab",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "apiVersion": 1,
   "permissions": ["api", "manage.extensions"],
   "settings": {

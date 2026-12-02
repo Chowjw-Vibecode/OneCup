@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
+import {execFileSync} from 'node:child_process';
+import manifest from './manifest.json' with {type:'json'};
 import {webcrypto} from 'node:crypto';
 import {createPlugin} from './helper.js';
 import {preparePairedInstall} from '../../skin/update-pairing.js';
@@ -22,6 +24,8 @@ function fixture({make=createPlugin,installed='0.2.44',read,write,key=pub}={}) {
     return write?write():{status:200,body:'{}'};
   }});
   plugin.onLoad({onecupPublicKey:key});
+  assert.equal(plugin.id,manifest.id);
+  assert.equal(plugin.version,manifest.version);
   const call=(method,body,query={})=>decode(plugin.handleHttpRequest({method,endpoint:'update',body,query,requestId:'decaid_untestable_'+(++seq)}));
   const fetchImpl=async(url,init)=>{
     assert.equal(new URL(url).origin,context.apiUrl);
@@ -99,3 +103,26 @@ test('unpaired clients keep native fallback; native mirror download errors reach
   await assert.rejects(async()=>{await(await f.prepare())()},x=>x.status===500&&x.details.error===error);
   const g=fixture();await(await g.prepare({version:'0.2.45',url:'https://github.com/Chowjw-Vibecode/OneCup/releases/download/v0.2.45/onecup-0.2.45.zip'}))();assert(g.operations[1].opts.body.url.startsWith('https://github.com/'));
 });
+
+
+test('packaged plugin passes the actual Decaid v0.9.2 load checks and registered HTTP callback',
+  {skip: !process.env.DECAID_SOURCE && 'set DECAID_SOURCE to the official Decaid checkout'},
+  async()=>{
+    const source=execFileSync('git',['-C',process.env.DECAID_SOURCE,'show','v0.9.2:lib/src/plugins/plugin_manager.dart'],{encoding:'utf8'});
+    const start=source.indexOf('// The plugin must export'), end=source.indexOf('return plugin;',start);
+    assert.ok(start>=0 && end>start);
+    const native=source.slice(start,end+'return plugin;'.length).replace('${jsonEncode(settings)}','settings');
+    assert(native.includes('plugin.id !== pluginId') && native.includes('plugin.__httpRequestHandler = plugin.handleHttpRequest') && native.includes('plugin.onLoad(settings)'));
+    const handler=readFileSync(new URL('dist/package/plugin.js',import.meta.url),'utf8');
+    const context=vm.createContext({host:{},pluginId:manifest.id,settings:{onecupPublicKey:pub},__plugins__:{}});
+    vm.runInContext('(()=>{'+handler+'\n'+native+'})()',context);
+    const result=context.__plugins__[manifest.id];
+    assert.equal(result.id,manifest.id);
+    assert.equal(result.__httpRequestHandler,result.handleHttpRequest);
+    const request={method:'GET',endpoint:'update',query:{},requestId:'native_contract_1'};
+    assert.equal(result.__httpRequestHandler(request).status,200);
+    result.onUnload();
+    assert.equal(result.__httpRequestHandler(request).status,404);
+    context.pluginId='different.reaplugin';
+    assert.throws(()=>vm.runInContext('(()=>{'+handler+'\n'+native+'})()',context),/Plugin ID mismatch/);
+  });

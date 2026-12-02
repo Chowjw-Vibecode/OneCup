@@ -18,7 +18,7 @@
 ```sh
 npm ci
 npm run build
-npm test
+DECAID_SOURCE=/本机/Decaid源码 npm test
 ```
 
 安装文件生成于 `dist/onecup-update-helper.reaplugin.zip`。ZIP 根含 Decaid 的 `manifest.json` 和 `plugin.js`，公钥验证使用随包提供许可的 noble-curves 和 noble-hashes。源码里的管理操作仅涉及读取 OneCup 版本和按固定仓库地址安装新版。Decaid 的原生权限名为 `manage.extensions`，该权限本身覆盖所有插件与皮肤。只应为核对过来源的助手批准权限。

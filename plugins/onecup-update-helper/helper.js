@@ -1,5 +1,6 @@
 // Decaid supplies the approved extension-management grant through host.localApi.
 // Only the public verification key crosses the native pairing screen.
+import manifest from './manifest.json' with {type:'json'};
 import {p256} from '@noble/curves/nist.js';
 
 const STABLE = /^(0|[1-9]\d{0,6})\.(0|[1-9]\d{0,6})\.(0|[1-9]\d{0,6})$/;
@@ -53,6 +54,8 @@ export function createPlugin(host) {
     } catch {} finally { attempt.checking=false; }
   }
   return {
+    id: manifest.id,
+    version: manifest.version,
     onLoad(settings={}) { publicKey = String(settings.onecupPublicKey || '').trim(); consume(); alive=true; },
     onUnload() { alive=false; publicKey=''; consume(); },
     handleHttpRequest(req) {
