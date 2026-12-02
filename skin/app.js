@@ -12,7 +12,7 @@ import {mountCeramic} from "./ceramic-ui.js?v=0.2.44";
 import {paintGauge,gaugeSpec} from "./instruments.js?v=0.2.44";
 import { DecaidClient, selectedProfileContext, profileExecutionKey, resolveProfileIdentity, rebaseWorkflowDraft } from "./client.js?v=0.2.44";
 import { createDisplayManager, DEFAULT_DISPLAY_PREFERENCES } from "./display.js?v=0.2.44";
-import {copyPairingPublicKey,preparePairedInstall} from "./update-pairing.js?v=0.2.44";
+import {copyPairingPublicKey,preparePairedInstall,readPairedReceipt} from "./update-pairing.js?v=0.2.44";
 import { createSkinUpdater } from "./update.js?v=0.2.44";
 import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.44';
 import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.44";
@@ -2741,7 +2741,7 @@ function renderSkinUpdateSetting() {
   $('chinaMirrorHelp').textContent=t(value.mirrorPreferenceSaved===false?'chinaMirrorUnsaved':'chinaMirrorHelp');
   $('chinaMirrorEnabled').disabled=['installing','awaiting_confirmation','reload_pending'].includes(value.phase);
   $('skinUpdatePair').hidden=!value.enabled || !isUsageEnvironment(skinUpdateContext());
-  $('skinUpdateCheck').disabled=['checking','installing','awaiting_confirmation','reload_pending'].includes(value.phase);
+  $('skinUpdateCheck').disabled=['checking','installing','reload_pending'].includes(value.phase);
   $('skinUpdateStatus').textContent=t(labels[value.phase]??'updateWaiting')+(value.version?' · '+value.version:'')+(value.preferenceSaved===false&&value.phase!=='storage_error'?' '+t('updatePreferenceUnsaved'):'')+(['checking','current','available','error'].includes(value.phase)&&value.source?' · '+(value.source==='china'?'China / Gitee':value.fallback?'GitHub（'+(s.language==='zh'?'已回退':'fallback')+'）':'GitHub'):'');
 }
 function skinUpdateContext() {
@@ -3929,7 +3929,7 @@ window.onlineProfiles = mountOnlineProfiles({getClient:()=>client,getLanguage:()
  onBrowseLocal:entry=>{if(entry){window.profileLibrary?.open(entry);s.selectedProfile=entry;s.selectedProfileUnavailable=false;s.profileSelectionRevision=(s.profileSelectionRevision??0)+1;s.favoriteOnly=false;$("profileSearch").value='';}renderProfiles();scrollSelectedProfile(s.profileDialogSequence);},notice:toast,explainError});
 
 // This module is created after the tasting UI so pending drafts can block reloads.
-skinUpdater=createSkinUpdater({prepareInstall:preparePairedInstall,currentVersion:SKIN_VERSION,getClient:()=>client,getContext:skinUpdateContext,onStatus:value=>{
+skinUpdater=createSkinUpdater({prepareInstall:preparePairedInstall,readReceipt:readPairedReceipt,currentVersion:SKIN_VERSION,getClient:()=>client,getContext:skinUpdateContext,onStatus:value=>{
   const blocked=['installing','awaiting_confirmation'].includes(value.phase),changed=Boolean(s.skinUpdating)!==blocked;
   s.skinUpdating=blocked;renderSkinUpdateSetting();if(changed)render();
   if(value.phase==='awaiting_confirmation')status(t('updateConfirming'),true);

@@ -5,8 +5,11 @@ import vm from 'node:vm';
 import {execFileSync} from 'node:child_process';
 import manifest from './manifest.json' with {type:'json'};
 import {webcrypto} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 import {createPlugin} from './helper.js';
-import {preparePairedInstall} from '../../skin/update-pairing.js';
+import * as pairing from '../../skin/update-pairing.js';
+const {preparePairedInstall}=pairing;
+import {createSkinUpdater, UPDATE_STORAGE_KEY, CHINA_MIRROR_STORAGE_KEY} from '../../skin/update.js';
 
 const context={apiUrl:'http://127.0.0.1:8080',pageUrl:'http://localhost:19011/',host:{app:'decent.app',platform:'android'}};
 const target={version:'0.2.45',url:'https://gitee.com/chowjw/OneCup/releases/download/v0.2.45/onecup-0.2.45.zip'};
@@ -67,7 +70,7 @@ test('missing grant/pairing, guessed signature and modified source, version, URL
   assert.equal(f.operations.length,2);
 });
 test('a signed request for an older or current version never invokes native install',async()=>{
-  for(const installed of ['0.2.45','1.0.0','?']){
+  for(const installed of ['0.2.45','1.0.0']){
     const f=fixture({installed});await (await f.prepare())();assert.equal(f.operations.length,1);
   }
 });
@@ -126,3 +129,207 @@ test('packaged plugin passes the actual Decaid v0.9.2 load checks and registered
     context.pluginId='different.reaplugin';
     assert.throws(()=>vm.runInContext('(()=>{'+handler+'\n'+native+'})()',context),/Plugin ID mismatch/);
   });
+
+// Run the production pairing transport and the ZIP's compiled plugin together.
+// The updater and the plug-in read the installed version independently in Decaid.
+function pairedLifecycle({beforeInstallRead, delayedInstall=false, missingReceiptStatus}={}) {
+  const runtime=vm.createContext({});
+  const bundle=execFileSync('unzip',['-p',fileURLToPath(new URL('dist/onecup-update-helper.reaplugin.zip',import.meta.url)),'plugin.js']);
+  vm.runInContext(bundle.toString('utf8'),runtime);
+  const github='https://github.com/Chowjw-Vibecode/OneCup/releases/download/v0.2.45/onecup-0.2.45.zip';
+  const skinContext={...context,connection:{connected:true,machineConnected:true,stale:false},
+    settings:{simulatedDevices:[]},machineState:'idle',busy:false,canInstall:true};
+  let installed='0.2.44', clock=0, timer=null, finishTick=null, reloads=0;
+  const receiptStates=[],versionReads=[];
+  const prefs=new Map([[CHINA_MIRROR_STORAGE_KEY,'false']]);
+  const storage={getItem:k=>prefs.get(k)??null,setItem:(k,v)=>prefs.set(k,v)};
+  const helper=fixture({make:runtime.createPlugin,
+    read:()=>{
+      const injected=beforeInstallRead?.(v=>{installed=v});
+      return injected??{status:200,body:JSON.stringify({id:'this-cup',version:installed})};
+    },
+    write:()=>{if(!delayedInstall)installed=target.version;return{status:200,body:'{}'};}
+  });
+  async function localFetch(url,init) {
+    const response=await helper.fetchImpl(url,init);
+    if (init.method==='GET' && new URL(url).searchParams.has('attempt')) {
+      if(missingReceiptStatus)return{...response,status:missingReceiptStatus,ok:false,json:async()=>({error:'receipt no longer available'})};
+      receiptStates.push((await response.json()).state);
+    }
+    return response;
+  }
+  const client={
+    async get(path){
+      if(path==='/machine/state')return{state:{state:'idle'}};
+      assert.equal(path,'/webui/skins/this-cup');
+      versionReads.push(installed);
+      return{id:'this-cup',version:installed};
+    },
+    post(){assert.fail('paired operation must go through the packaged helper');}
+  };
+  function open() {
+    const updater=createSkinUpdater({
+      currentVersion:'0.2.44',getContext:()=>skinContext,getClient:()=>client,storage,events:null,
+      now:()=>clock,setTimer:(fn,delay)=>(timer={fn,delay}),clearTimer:()=>{timer=null},
+      fetchImpl:async()=>({ok:true,json:async()=>[{tag_name:'v0.2.45',prerelease:false,draft:false,
+        assets:[{name:'onecup-0.2.45.zip',size:100,state:'uploaded',browser_download_url:github}]}]}),
+      prepareInstall:(ctx,asset)=>preparePairedInstall(ctx,asset,{keys:async()=>pair,fetchImpl:localFetch,wait:turn}),
+      readReceipt:(ctx,attempt)=>pairing.readPairedReceipt(ctx,attempt,localFetch),
+      reload:()=>{reloads++},
+      onStatus:({phase})=>{
+        if(['error','awaiting_confirmation','pairing_required','reload_pending','unsupported','current'].includes(phase))finishTick?.(phase);
+      }
+    });
+    updater.start();
+    return updater;
+  }
+  return {
+    open, helper, receiptStates,versionReads, get reloads(){return reloads},
+    get pending(){return JSON.parse(prefs.get(UPDATE_STORAGE_KEY)).pending},
+    get signedPosts(){return helper.packets.filter(packet=>packet.method==='POST').length},
+    get nativeInstalls(){return helper.operations.filter(op=>op.opts.method==='POST').length},
+    setInstalled(v){installed=v},
+    allowReceipts(){missingReceiptStatus=null},
+    get nextDelay(){return timer?.delay},
+    async nextAutomaticTick() {
+      assert.ok(timer,'updater must schedule a real follow-up');
+      const task=timer;
+      clock+=task.delay;
+      let guard;
+      try {
+        const done=new Promise((resolve,reject)=>{
+          finishTick=resolve;
+          guard=setTimeout(()=>reject(Error('updater tick did not settle')),2000);
+        });
+        task.fn();
+        await done;
+        await turn();
+      } finally {finishTick=null;clearTimeout(guard);}
+    }
+  };
+}
+
+const unreadableVersions=[
+  ['HTTP error',()=>({status:503,body:'{}'})],
+  ['native read throws',()=>{throw Error('native read interrupted')}],
+  ['malformed JSON',()=>({status:200,body:'{'})],
+  ['unrelated skin',()=>({status:200,body:'{"id":"other","version":"0.2.44"}'})],
+  ['invalid version',()=>({status:200,body:'{"id":"this-cup","version":"?"}'})]
+];
+for (const [label,failRead] of unreadableVersions) {
+  test('pre-install version failure can be retried: '+label,async()=>{
+    let fail=true;
+    const f=pairedLifecycle({beforeInstallRead:()=>fail?failRead():null});
+    const updater=f.open();
+    try {
+      updater.setEnabled(true);
+      if(label==='native read throws')await f.nextAutomaticTick();
+      else await updater.checkNow();
+      assert.equal(f.nativeInstalls,0);
+      assert.ok(f.receiptStates.includes('version_unavailable'),'helper must explicitly confirm that install was never submitted');
+      assert.equal(updater.status.phase,'error');
+      assert.equal(f.pending,null);
+      fail=false;
+      if(label==='native read throws'){ assert.equal(f.nextDelay,30000); await f.nextAutomaticTick(); }
+      else await updater.checkNow();
+      assert.equal(f.signedPosts,2);
+      assert.equal(f.nativeInstalls,1);
+      assert.equal(updater.status.phase,'reload_pending');
+      assert.equal(f.pending,null);
+    } finally {updater.dispose();}
+  });
+}
+
+for (const missingReceiptStatus of [403,404]) {
+  test('losing an accepted installation receipt ('+missingReceiptStatus+') survives manual, scheduled and reopened checks',async()=>{
+    const f=pairedLifecycle({delayedInstall:true,missingReceiptStatus});
+    let updater=f.open();
+    try {
+      updater.setEnabled(true);
+      await f.nextAutomaticTick();
+      assert.equal(f.nativeInstalls,1);
+      assert.equal(updater.status.phase,'awaiting_confirmation');
+      assert.equal(f.pending.version,target.version);
+      const versionReadsBefore=f.versionReads.length;
+      await updater.checkNow();
+      await f.nextAutomaticTick();
+      updater.dispose();
+      updater=f.open();
+      await f.nextAutomaticTick();
+      await updater.checkNow();
+      assert(f.versionReads.length>=versionReadsBefore+4);
+      assert.equal(f.pending.version,target.version);
+      assert.equal(updater.status.phase,'awaiting_confirmation');
+      assert.equal(f.signedPosts,1);
+      assert.equal(f.nativeInstalls,1);
+      f.setInstalled(missingReceiptStatus===403?'0.2.46':target.version);
+      await updater.checkNow();
+      assert.equal(f.pending,null);
+      assert.equal(updater.status.phase,'reload_pending');
+      assert.equal(f.signedPosts,1);
+      assert.equal(f.nativeInstalls,1);
+      assert.equal(f.reloads,1);
+    } finally {updater.dispose();}
+  });
+}
+
+test('a concurrent same-version install is acknowledged without a second native install',async()=>{
+  const f=pairedLifecycle({beforeInstallRead:setInstalled=>{setInstalled(target.version);}});
+  const updater=f.open();
+  try {
+    updater.setEnabled(true);
+    await updater.checkNow();
+    assert(f.receiptStates.includes('not_newer'));
+    assert.equal(f.nativeInstalls,0);
+    assert.equal(f.pending,null);
+    assert.equal(updater.status.phase,'reload_pending');
+  } finally {updater.dispose();}
+});
+
+test('an ordinary paired automatic check signs once, installs once and confirms readback',async()=>{
+  const f=pairedLifecycle();
+  const updater=f.open();
+  try {
+    updater.setEnabled(true);
+    await f.nextAutomaticTick();
+    assert.equal(f.signedPosts,1);
+    assert.equal(f.nativeInstalls,1);
+    assert.equal(f.versionReads.at(-1),target.version);
+    assert.equal(f.pending,null);
+    assert.equal(updater.status.phase,'reload_pending');
+    assert.equal(f.reloads,1);
+  } finally {updater.dispose();}
+});
+
+
+test('after reopening, a recovered receipt can confirm that the native installer never ran',async()=>{
+  let fail=true;
+  const f=pairedLifecycle({missingReceiptStatus:404,beforeInstallRead:()=>fail?{status:503,body:'{}'}:null});
+  let updater=f.open();
+  try {
+    updater.setEnabled(true);
+    await updater.checkNow();
+    assert.equal(updater.status.phase,'awaiting_confirmation');
+    assert.equal(f.nativeInstalls,0);
+    const attempt=f.pending.attempt;
+    assert.ok(attempt);
+    updater.dispose();
+    updater=f.open();
+    await f.nextAutomaticTick();
+    assert.equal(f.pending.attempt,attempt);
+    assert.equal(f.signedPosts,1);
+    f.allowReceipts();
+    await updater.checkNow();
+    assert.ok(f.receiptStates.includes('version_unavailable'));
+    assert.equal(f.signedPosts,1,'recovery must be read-only until the next retry');
+    assert.equal(f.nativeInstalls,0);
+    assert.equal(f.pending,null);
+    assert.equal(updater.status.phase,'error');
+    assert.equal(f.nextDelay,30000);
+    fail=false;
+    await f.nextAutomaticTick();
+    assert.equal(f.nativeInstalls,1);
+    assert.equal(f.signedPosts,2);
+    assert.equal(updater.status.phase,'reload_pending');
+  } finally {updater.dispose();}
+});

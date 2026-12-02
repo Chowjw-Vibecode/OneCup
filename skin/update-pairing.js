@@ -50,6 +50,26 @@ export async function copyPairingPublicKey(context) {
   }
 }
 
+async function helperRequest(context,fetchImpl,method,params,body) {
+  const local = new URL(endpoint,new URL(context.apiUrl).origin);
+  const url=new URL(local);
+  if(params)url.search=new URLSearchParams(params).toString();
+  const res=await fetchImpl(url.href,{method,redirect:'error',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',
+    signal:AbortSignal.timeout(10000),...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+  if(res.redirected || res.url!==url.href) throw failure('Unexpected pairing response origin');
+  let data=null;
+  try { data=await res.json(); } catch {}
+  if(!res.ok)throw failure('Update helper rejected the request',res.status,data);
+  return data;
+}
+
+export async function readPairedReceipt(context,attempt,fetchImpl=globalThis.fetch) {
+  if (!isUsageEnvironment(context) || !CHALLENGE.test(attempt)) throw failure('Invalid receipt');
+  // Status codes from this GET describe the receipt, never the install POST.
+  try { return await helperRequest(context,fetchImpl,'GET',{attempt}); }
+  catch { throw failure('Unconfirmed update'); }
+}
+
 export async function preparePairedInstall(context,target,{keys=pairingKeys,fetchImpl=globalThis.fetch,
   wait=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}) {
   if (!isUsageEnvironment(context)) throw failure('Pairing requires the tablet');
@@ -59,35 +79,27 @@ export async function preparePairedInstall(context,target,{keys=pairingKeys,fetc
   const urls = {china:'https://gitee.com/chowjw/OneCup',github:'https://github.com/Chowjw-Vibecode/OneCup'};
   const source=Object.keys(urls).find(k=>target.url===urls[k]+'/releases/download/v'+target.version+'/onecup-'+target.version+'.zip');
   if (!source) throw failure('Unknown release source',400);
-  const local = new URL(endpoint,new URL(context.apiUrl).origin);
-  async function request(method,params,body) {
-    const url=new URL(local);
-    if(params)url.search=new URLSearchParams(params).toString();
-    const res=await fetchImpl(url.href,{method,redirect:'error',cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',
-      signal:AbortSignal.timeout(10000),...(body?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
-    if(res.redirected || res.url!==url.href) throw failure('Unexpected pairing response origin');
-    let data=null;
-    try { data=await res.json(); } catch {}
-    if(!res.ok)throw failure('Update helper rejected the request',res.status,data);
-    return data;
-  }
+  const request=(method,params,body)=>helperRequest(context,fetchImpl,method,params,body);
   const {challenge}=await request('GET');
   if(typeof challenge!=='string'||!CHALLENGE.test(challenge))throw failure('Invalid update challenge');
   const message=new TextEncoder().encode(JSON.stringify(['onecup-skin-install-v1',challenge,source,target.version]));
   const signature=hex(await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},pair.privateKey,message));
-  return async function submit() {
+  async function submit() {
     const receipt=await request('POST',null,{challenge,version:target.version,source,signature});
     if(receipt?.attempt!==challenge)throw failure('Unconfirmed update');
     for(let i=0;i<60;i++) {
-      const result=await request('GET',{attempt:challenge});
+      const result=await readPairedReceipt(context,challenge,fetchImpl);
+      if(result?.state==='version_unavailable')return 'version_unavailable';
       if(result?.state==='finished') {
         if(result.status===200)return;
         throw failure('Native installer returned an error',result.status,{error:result.error});
       }
-      if(result?.state==='not_newer')return; // updater reads and confirms the installed skin
+      if(result?.state==='not_newer')return 'not_newer'; // updater reads and confirms the installed skin
       if(result?.state!=='running')throw failure('Unconfirmed update');
       await wait(2000);
     }
     throw failure('Update confirmation pending');
-  };
+  }
+  submit.attempt=challenge;
+  return submit;
 }

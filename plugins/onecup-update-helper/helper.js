@@ -23,13 +23,21 @@ export function createPlugin(host) {
   let publicKey = '', challenge = '', expires = 0, job = null, alive = false;
   function consume() { challenge = ''; expires = 0; }
   async function run(attempt) {
+    let current;
     try {
       const row = await host.localApi('/api/v1/webui/skins/this-cup');
-      const current = row.status === 200 ? JSON.parse(row.body) : null;
-      if (!current || current.id !== 'this-cup' || !newer(attempt.version,current.version)) {
-        attempt.state = 'not_newer'; return;
-      }
-      if (!alive || attempt !== job) return;
+      current = row.status === 200 ? JSON.parse(row.body) : null;
+    } catch { /* A version lookup cannot dispatch an installation. */ }
+    if (current?.id !== 'this-cup' || typeof current.version !== 'string' || !STABLE.test(current.version)) {
+      attempt.state = 'version_unavailable';
+      return;
+    }
+    if (!newer(attempt.version,current.version)) {
+      attempt.state = 'not_newer';
+      return;
+    }
+    if (!alive || attempt !== job) return;
+    try {
       const url = urls[attempt.source]+'v'+attempt.version+'/onecup-'+attempt.version+'.zip';
       const result = await host.localApi('/api/v1/webui/skins/install/url',{method:'POST',body:{url}});
       attempt.state = 'finished'; attempt.status = result.status;
