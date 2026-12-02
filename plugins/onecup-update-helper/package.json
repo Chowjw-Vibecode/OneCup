@@ -1,0 +1,9 @@
+{
+  "name": "onecup-update-helper",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {"build": "node build.mjs", "test": "node --test helper.test.mjs"},
+  "dependencies": {"@noble/curves": "1.9.7"},
+  "devDependencies": {"esbuild": "0.25.12"}
+}

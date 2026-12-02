@@ -12,9 +12,10 @@ import {mountCeramic} from "./ceramic-ui.js?v=0.2.44";
 import {paintGauge,gaugeSpec} from "./instruments.js?v=0.2.44";
 import { DecaidClient, selectedProfileContext, profileExecutionKey, resolveProfileIdentity, rebaseWorkflowDraft } from "./client.js?v=0.2.44";
 import { createDisplayManager, DEFAULT_DISPLAY_PREFERENCES } from "./display.js?v=0.2.44";
+import {copyPairingPublicKey,preparePairedInstall} from "./update-pairing.js?v=0.2.44";
 import { createSkinUpdater } from "./update.js?v=0.2.44";
 import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.44';
-import { createUsageReporter } from "./usage.js?v=0.2.44";
+import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.44";
 
 const $ = (id) => document.getElementById(id);
 const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
@@ -177,6 +178,10 @@ const strings = {
     chinaMirrorTitle: "China 镜像服务器",
     chinaMirrorHelp: "默认开启，优先使用 Gitee 国内镜像，连接失败时自动改用 GitHub。",
     chinaMirrorUnsaved: "此线路选择未能保存，请检查本地存储。",
+    updatePair: "复制配对公钥",
+    updatePairHint: "将公钥粘贴到 Decaid → 插件 → OneCup 更新助手的设置中，保存后即可配对。",
+    updatePairCopyFailed: "公钥复制失败，请在平板上的 OneCup 中重试。",
+    updatePairRequired: "新版可用。请用 Decaid 安装 OneCup 更新助手，批准扩展管理，再复制配对公钥到助手设置。",
     updateCheck: "检查更新",
     updateAvailable: "发现新版本，等待空闲且没有未保存修改时更新",
     updateAvailableOff: "发现新版本，开启自动更新后可安装",
@@ -382,6 +387,10 @@ const strings = {
     chinaMirrorTitle: "China mirror server",
     chinaMirrorHelp: "On by default. Prefer the Gitee mirror; connection failures fall back to GitHub.",
     chinaMirrorUnsaved: "This server choice could not be saved. Check local storage.",
+    updatePair: "Copy pairing key",
+    updatePairHint: "Paste the public key in Decaid → Plugins → OneCup Update Helper settings and save.",
+    updatePairCopyFailed: "Could not copy the public key. Try again in OneCup on the tablet.",
+    updatePairRequired: "An update is available. Install OneCup Update Helper in Decaid, approve extension management, then copy the pairing public key into its settings.",
     updateCheck: "Check for updates",
     updateAvailable: "New version found; waiting for idle with no unsaved edits",
     updateAvailableOff: "New version found; turn on automatic updates to install",
@@ -2723,7 +2732,7 @@ function renderSettings() {
 }
 function renderSkinUpdateSetting() {
   const value=skinUpdater?.status ?? {phase:'disabled',enabled:false,chinaMirror:true};
-  const labels={available:value.enabled?'updateAvailable':'updateAvailableOff',disabled:'updateDisabled',waiting:'updateWaiting',checking:'updateChecking',installing:'updateInstalling',awaiting_confirmation:'updateConfirming',reload_pending:'updateReload',current:'updateCurrent',error:'updateError',unsupported:'updateUnsupported',storage_error:'updateStorageError'};
+  const labels={available:value.enabled?'updateAvailable':'updateAvailableOff',disabled:'updateDisabled',waiting:'updateWaiting',checking:'updateChecking',installing:'updateInstalling',awaiting_confirmation:'updateConfirming',reload_pending:'updateReload',current:'updateCurrent',error:'updateError',unsupported:'updateUnsupported',pairing_required:'updatePairRequired',storage_error:'updateStorageError'};
   $('skinUpdateEnabled').setAttribute('aria-checked',String(value.enabled));
   $('skinUpdateEnabled').textContent=t(value.enabled?'settingOn':'settingOff');
   $('skinCurrentVersion').textContent='OneCup · '+t('currentSkinVersion')+' '+SKIN_VERSION;
@@ -2731,6 +2740,7 @@ function renderSkinUpdateSetting() {
   $('chinaMirrorEnabled').textContent=t(value.chinaMirror?'settingOn':'settingOff');
   $('chinaMirrorHelp').textContent=t(value.mirrorPreferenceSaved===false?'chinaMirrorUnsaved':'chinaMirrorHelp');
   $('chinaMirrorEnabled').disabled=['installing','awaiting_confirmation','reload_pending'].includes(value.phase);
+  $('skinUpdatePair').hidden=!value.enabled || !isUsageEnvironment(skinUpdateContext());
   $('skinUpdateCheck').disabled=['checking','installing','awaiting_confirmation','reload_pending'].includes(value.phase);
   $('skinUpdateStatus').textContent=t(labels[value.phase]??'updateWaiting')+(value.version?' · '+value.version:'')+(value.preferenceSaved===false&&value.phase!=='storage_error'?' '+t('updatePreferenceUnsaved'):'')+(['checking','current','available','error'].includes(value.phase)&&value.source?' · '+(value.source==='china'?'China / Gitee':value.fallback?'GitHub（'+(s.language==='zh'?'已回退':'fallback')+'）':'GitHub'):'');
 }
@@ -2906,6 +2916,10 @@ $("themeButton").onclick = $("settingsTheme").onclick = () =>
 $("languageButton").onclick = $("settingsLanguage").onclick = toggleLanguage;
 $("settingsButton").onclick = $("connectionButton").onclick = openSettings;
 $("skinUpdateEnabled").onclick = () => { skinUpdater?.setEnabled(!skinUpdater.enabled); renderSkinUpdateSetting(); };
+$('skinUpdatePair').onclick=async()=>{
+  try { await copyPairingPublicKey(skinUpdateContext()); $('skinPairHelp').textContent=t('updatePairHint'); }
+  catch { $('skinPairHelp').textContent=t('updatePairCopyFailed'); }
+};
 $("skinUpdateCheck").onclick = () => { void skinUpdater?.checkNow(); };
 $("chinaMirrorEnabled").onclick = () => { skinUpdater?.setChinaMirrorEnabled(!skinUpdater.chinaMirrorEnabled); renderSkinUpdateSetting(); };
 for (const id of ["activeBrightness","sleepBrightness","rotationMinutes"]) $(id).oninput = () => {
@@ -3915,7 +3929,7 @@ window.onlineProfiles = mountOnlineProfiles({getClient:()=>client,getLanguage:()
  onBrowseLocal:entry=>{if(entry){window.profileLibrary?.open(entry);s.selectedProfile=entry;s.selectedProfileUnavailable=false;s.profileSelectionRevision=(s.profileSelectionRevision??0)+1;s.favoriteOnly=false;$("profileSearch").value='';}renderProfiles();scrollSelectedProfile(s.profileDialogSequence);},notice:toast,explainError});
 
 // This module is created after the tasting UI so pending drafts can block reloads.
-skinUpdater=createSkinUpdater({currentVersion:SKIN_VERSION,getClient:()=>client,getContext:skinUpdateContext,onStatus:value=>{
+skinUpdater=createSkinUpdater({prepareInstall:preparePairedInstall,currentVersion:SKIN_VERSION,getClient:()=>client,getContext:skinUpdateContext,onStatus:value=>{
   const blocked=['installing','awaiting_confirmation'].includes(value.phase),changed=Boolean(s.skinUpdating)!==blocked;
   s.skinUpdating=blocked;renderSkinUpdateSetting();if(changed)render();
   if(value.phase==='awaiting_confirmation')status(t('updateConfirming'),true);

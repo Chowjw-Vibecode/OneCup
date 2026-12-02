@@ -41,7 +41,7 @@ function decode(raw){
  return v;
 }
 export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,currentVersion,
- storage,fetchImpl=globalThis.fetch?.bind(globalThis),
+ prepareInstall=null,storage,fetchImpl=globalThis.fetch?.bind(globalThis),
  now=()=>Date.now(),setTimer=(fn,ms)=>setTimeout(fn,ms),clearTimer=id=>clearTimeout(id),
  reload=()=>globalThis.location.reload(),onStatus=()=>{},events=globalThis.window}={}){
  let saved={enabled:false,nextCheck:0,pending:null},preferenceSaved=true,storageBlocked=false,active=false,disposed=false,timer=null,readyAt=0,working=false,installedVersion=null,availableTarget=null;
@@ -93,6 +93,16 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
   const skin=await owner.get('/webui/skins/this-cup');
   const installed=skin?.id==='this-cup'?version(skin.version):null;
   if(!installed)throw Error('installed skin version is unknown');
+  let submitPaired = null;
+  if (prepareInstall && compare(installed,version(target.version))<0) {
+    try { submitPaired = await prepareInstall(context(),target); }
+    catch(error) {
+      if ([401,403,404,405].includes(error?.status)) {
+        availableTarget=null;emit('pairing_required',{version:target.version});schedule(CHECK_INTERVAL);return;
+      }
+      throw error;
+    }
+  }
   const machineRead=await owner.get('/machine/state');
   // Another page can opt out or submit an update while these reads are in flight.
   if(!read()||!preferenceSaved){emit('storage_error');return;}
@@ -106,7 +116,8 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
   if(!persist()){emit('storage_error');return;}
   emit('installing');
   try{
-   if(typeof owner.request==='function')await owner.request('POST','/webui/skins/install/url',{url:target.url},120_000);
+   if(submitPaired)await submitPaired();
+   else if(typeof owner.request==='function')await owner.request('POST','/webui/skins/install/url',{url:target.url},120_000);
    else await owner.post('/webui/skins/install/url',{url:target.url});
   }catch(error){
    // Only a fully received, audited download-phase error can release this reservation.
@@ -130,7 +141,7 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
    }
    // These responses reject the route before an installer can run. Other failures remain uncertain.
    if([401,403,404,405].includes(error?.status)){
-    if(read()&&saved.pending?.version===target.version){saved.pending=null;persist();emit('unsupported');schedule(CHECK_INTERVAL);return;}
+    if(read()&&saved.pending?.version===target.version){saved.pending=null;availableTarget=null;persist();emit(prepareInstall?'pairing_required':'unsupported',{version:target.version});schedule(CHECK_INTERVAL);return;}
    }
    // A submitted POST may still finish natively. Read back; never replay it.
   }
