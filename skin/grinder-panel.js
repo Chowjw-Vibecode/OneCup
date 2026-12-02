@@ -470,7 +470,11 @@ function attachGrinderEntry(){
     opening=true;
     try {
     protection=observationOnly;
-    activeMount=mountGrinderUI(host,{client:app.client,getWorkflow:()=>app.getWorkflow(),getProfileIdentity:()=>app.getProfileIdentity?.()??null,refreshProfileLibrary:()=>app.refreshProfileLibrary(),onNotice:message=>app.notice?.(message),onClose:()=>{activeMount=null;protection=false;},observationOnly,machineControl:{active:()=>app.isRunning(),canStop:()=>String(app.state?.snapshot?.machine?.state?.state??'').toLowerCase()!=='fwupgrade',stop:()=>app.stop()}});
+    activeMount=mountGrinderUI(host,{client:app.client,getWorkflow:()=>app.getWorkflow(),getProfileIdentity:()=>app.getProfileIdentity?.()??null,refreshProfileLibrary:()=>app.refreshProfileLibrary(),onNotice:message=>app.notice?.(message),onClose:()=>{
+      activeMount=null;
+      protection=false;
+      if(app.state?.grinderProtectionShown)app.render?.();
+    },observationOnly,machineControl:{active:()=>app.isRunning(),canStop:()=>String(app.state?.snapshot?.machine?.state?.state??'').toLowerCase()!=='fwupgrade',stop:()=>app.stop()}});
     openRetryAfter=0;
     if(app.client.grinder.cachedState?.observation!=='ready'){
       try { Promise.resolve(app.client.grinder.refreshObservation?.()).catch(()=>{}); } catch {}

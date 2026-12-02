@@ -240,7 +240,7 @@ test('sleep art rotates at the configured interval, restores on wake, and keeps 
  const f=appFixture(['renderDevicesAndAmbient','scheduleAmbientRotation']);
  f.context.store={get:(_key,fallback)=>fallback};f.context.renderScaleTimer=()=>{};
  f.context.client.grinder={cachedState:{connected:true,state:'idle',observation:'ready'}};
- let protection=0;f.context.window.thisCupGrinderPanel={closeProtection(){},openProtection(){protection++;}};
+ let protection=0;f.context.window.thisCupGrinderPanel={closeProtection(){},openProtection(){protection++;f.get('grinderHost').childElementCount=1;}};
  f.s.ambientAssets={sleep:['classic/a.jpg','classic/b.jpg'],waterNeeded:'classic/water.jpg'};
  f.s.displaySettings={preferences:{rotationMinutes:20}};f.get('ambientScreen').hidden=true;
  f.s.snapshot.machine.state.state='sleeping';f.context.renderDevicesAndAmbient();
@@ -259,6 +259,7 @@ for (const machine of ['sleeping','needswater']) test(machine+' does not trap Ba
  f.s.snapshot.machine.state.state=machine;
  const grinder=f.context.client.grinder={cachedState:{}};
  let opens=0,panel=false;
+ Object.defineProperty(f.get('grinderHost'),'childElementCount',{get:()=>Number(panel)});
  f.context.window.thisCupGrinderPanel={openProtection(){opens++;panel=true;},closeProtection(){panel=false;}};
  function report(connected,state,observation,busy=false){
    grinder.cachedState={connected,state,observation,busy};
@@ -268,13 +269,45 @@ for (const machine of ['sleeping','needswater']) test(machine+' does not trap Ba
  assert.equal(opens,0);assert.equal(f.get('ambientScreen').hidden,false);
  report(true,'grinding','ready',true);assert.equal(panel,true);
  report(false,'unknown','unknown');assert.equal(panel,true,'retain the open Stop control');
+ assert.equal(f.get('ambientScreen').hidden,true,'ambient must not cover Stop during a disconnect');
  panel=false; // user pressed Back
  report(false,'unknown','unknown');report(false,'unknown','unknown');
  assert.equal(opens,1);assert.equal(panel,false);assert.equal(f.get('ambientScreen').hidden,false);
  assert.equal(f.s.grinderOperationPending,true,'disconnect cannot confirm completion');
- report(true,'grinding','ready',true);assert.equal(opens,1);
+ report(true,'grinding','ready',true);assert.equal(opens,1);assert.equal(f.get('ambientScreen').hidden,false);
  report(true,'idle','ready');report(true,'grinding','ready',true);assert.equal(opens,2);
  assert.deepEqual(f.calls,[]);
+});
+
+test('read-only grinder work leaves sleeping screen in place and active motion owns the screen until idle',()=>{
+ const f=appFixture(['renderDevicesAndAmbient','scheduleAmbientRotation']);
+ f.context.store={get:(_key,fallback)=>fallback};f.context.renderScaleTimer=()=>{};
+ f.s.snapshot.machine.state.state='sleeping';
+ const grinder=f.context.client.grinder={};
+ const host=f.get('grinderHost'),ambient=f.get('ambientScreen');let opens=0;
+ f.context.window.thisCupGrinderPanel={
+   openProtection(){host.childElementCount=1;opens++;},
+   closeProtection(){host.childElementCount=0;}
+ };
+ function report(patch){
+   grinder.cachedState={connected:true,state:'idle',observation:'ready',busy:false,...patch};
+   f.context.renderDevicesAndAmbient();
+ }
+ for(const operation of ['reading',{kind:'readAll'},{kind:'motor'}]){
+   report({operation,busy:true});report({operation,busy:true,state:'unknown',observation:'checking'});
+   report({});assert.equal(opens,0);assert.equal(ambient.hidden,false);
+ }
+ report({phase:'adjusting',operation:{kind:'start'},busy:true,state:'unknown',observation:'unknown',observationReason:'socket_closed'});
+ assert.equal(opens,0,'stale phase cannot establish motion');
+ report({phase:'adjusting',operation:{kind:'start'},busy:true,state:'unknown',observation:'unknown'});
+ assert.equal(opens,1);assert.equal(ambient.hidden,true,'fresh moving-burr phase makes Stop accessible');
+ report({state:'unknown',observation:'checking'});
+ assert.equal(ambient.hidden,true);
+ report({grind:{ack:true,busy:false}});assert.equal(ambient.hidden,true,'driver is waiting for motor start');
+ report({state:'grinding',busy:true,operation:{kind:'readAll'}});assert.equal(ambient.hidden,true);
+ report({busy:true,operation:{kind:'readAll'}});assert.equal(ambient.hidden,false);
+ assert.equal(opens,1);
+ report({busy:true});assert.equal(opens,2,'older driver without operation name still offers Stop');
 });
 
 for(const state of ['espresso','hotwater','hotwater_rinse'])for(const modal of ['ceramicAdjustDialog','ceramicSteamDialog'])test(`physical ${state} start leaves ${modal} so Stop is reachable`,()=>{

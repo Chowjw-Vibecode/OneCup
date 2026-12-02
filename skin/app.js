@@ -3366,20 +3366,28 @@ function renderDevicesAndAmbient() {
   else if ((!grinder?.observation || grinder.observation === "ready") && grinder?.connected && grinder.state === "idle")
     s.grinderOperationPending = false;
   const ambientState = isSleep || isWater;
-  const confirmedBusy = !uncertainGrinder && grinder?.connected &&
-    Boolean(grinder.busy || grinder.operation || grinder.state === "grinding");
-  if (!uncertainGrinder && !s.grinderOperationPending) {
+  const command = grinder?.operation?.kind ?? grinder?.operation;
+  const motionPhase = ["adjusting", "starting", "stopping"].includes(grinder?.phase);
+  // The plugin is also busy while reading registers or writing an RPM setting.
+  // Older drivers may only report busy, so keep offering Stop for unknown work.
+  const mayMove = motionPhase || grinder?.grind || grinder?.state === "grinding" ||
+    ((grinder?.busy || command) && !["readAll", "reading", "motor"].includes(command));
+  // The driver reports state=unknown while adjusting a moving burr. A fresh
+  // phase from the driver is usable; an invalidated or disconnected sample is not.
+  const confirmedMotion = grinder?.connected && mayMove && (!uncertainGrinder ||
+    (grinder.observation === "unknown" && !grinder.observationReason && motionPhase));
+  if (!mayMove && !uncertainGrinder && (!s.grinderOperationPending || (grinder?.connected && grinder.state === "idle"))) {
     s.grinderProtectionShown = false;
     window.thisCupGrinderPanel?.closeProtection();
   }
-  if (ambientState && confirmedBusy) {
+  if (ambientState && confirmedMotion && !s.grinderProtectionShown && window.thisCupGrinderPanel) {
+    s.grinderProtectionShown = true;
+    window.thisCupGrinderPanel.openProtection();
+  }
+  // A checking notification cannot end an operation. Keep the mounted panel
+  // in front until confirmed idle, or restore the ambient screen on manual Back.
+  if (ambientState && s.grinderProtectionShown && $("grinderHost")?.childElementCount) {
     ambient.hidden = true;
-    // Offer Stop once for this operation. Returning from the panel must survive
-    // the next snapshot, including a disconnect before idle is confirmed.
-    if (!s.grinderProtectionShown && window.thisCupGrinderPanel) {
-      s.grinderProtectionShown = true;
-      window.thisCupGrinderPanel.openProtection();
-    }
     return;
   }
   if (!isSleep && !isWater) {
