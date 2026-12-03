@@ -333,6 +333,8 @@ body :is(
   .ceramic-steam-clock b,
   .gp-live strong
 ) {
+  --font-number: 'OneCup Source Serif 4', 'OneCup Noto Serif SC', serif;
+  font-family: var(--font-number) !important;
   font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum';
 }
