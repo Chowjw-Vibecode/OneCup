@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const version = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'))).version;
-const origin = 'http://localhost:18999';
+const origin = process.env.ONECUP_TEST_ORIGIN || 'http://localhost:18999';
 
 (async () => {
   const browser = await chromium.launch();
@@ -21,10 +21,11 @@ const origin = 'http://localhost:18999';
           if (url.origin !== origin) return route.abort();
           if (url.pathname !== '/app.js') return route.continue();
           let source = fs.readFileSync(path.join(root, 'app.js'), 'utf8')
-            .replace('import { createUsageReporter }', 'import { createUsageReporter as createUsageReporterActual }');
+            .replace('import { createUsageReporter', 'import { createUsageReporter as createUsageReporterActual');
+          assert(source.includes('createUsageReporter as createUsageReporterActual'), 'Settings test could not wrap the usage reporter import');
           source += `
             function createUsageReporter(options) {
-              const previous = {enabled:false,install_id:'a'.repeat(32),next_at:99000000,attempt_version:'${version}',retry_at:90000000};
+              const previous = {enabled:false,install_id:'a'.repeat(32),next_at:99000000,attempt_version:'${version}',retry_at:1900000};
               const test = window.settingsTest = {saved:JSON.stringify(previous),requests:0};
               const reporter = createUsageReporterActual({...options,
                 getContext:()=>({pageUrl:location.href,apiUrl:'http://localhost:8080',host:{app:'decent.app',platform:'android'},settings:{simulatedDevices:[]},connection:{connected:true,machineConnected:true,stale:false},machineState:'idle',busy:false}),
@@ -53,7 +54,7 @@ const origin = 'http://localhost:18999';
           await page.locator('#settingsButton').click();
           await page.evaluate(() => document.fonts.ready);
           const reporting = await page.evaluate(() => ({enabled:settingsTest.reporter.enabled,saved:JSON.parse(settingsTest.saved),requests:settingsTest.requests}));
-          assert.deepEqual(reporting,{enabled:true,saved:{enabled:true,install_id:'a'.repeat(32),next_at:99000000,attempt_version:version,retry_at:90000000},requests:0});
+          assert.deepEqual(reporting,{enabled:true,saved:{enabled:true,install_id:'a'.repeat(32),next_at:99000000,attempt_version:version,retry_at:1900000},requests:0});
           assert.equal(await page.locator('#settingsDialog [role=switch]').count(),2);
           assert.equal(await page.locator('#usageEnabled,#usageTitle,#usageHelp,#usageStatus').count(),0);
           assert.doesNotMatch(await page.locator('#settingsDialog').innerText(),/匿名|地区统计|anonymous|country.*statistics/i);

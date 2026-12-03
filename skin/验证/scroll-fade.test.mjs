@@ -44,3 +44,19 @@ test('observeScrollFade updates on scroll and cleans up on dispose',()=>{
  stop();
  assert.equal(el.classList.contains('scroll-more-below'),false);
 });
+
+
+test('disposing before the next animation frame keeps the fade removed',t=>{
+ const original=globalThis.requestAnimationFrame;
+ const queued=[];
+ globalThis.requestAnimationFrame=callback=>queued.push(callback);
+ t.after(()=>{
+  if(original===undefined)delete globalThis.requestAnimationFrame;
+  else globalThis.requestAnimationFrame=original;
+ });
+ const el=fakeElement({scrollHeight:600,clientHeight:300});
+ const stop=observeScrollFade(el);
+ stop();
+ for(const callback of queued)callback();
+ assert.equal(el.classList.contains('scroll-more-below'),false);
+});

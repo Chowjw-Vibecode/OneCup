@@ -1323,13 +1323,11 @@
     });
     if(parent!==window)parent.postMessage({type:'thiscup-flavor-ready'},location.origin);
 
-    const choicesEl=$('choices');
-    function syncChoiceFade(){if(!choicesEl)return;choicesEl.classList.toggle('scroll-more-below',choicesEl.scrollHeight-choicesEl.clientHeight-choicesEl.scrollTop>4);}
-    choicesEl?.addEventListener('scroll',syncChoiceFade,{passive:true});
-    if(typeof ResizeObserver==='function'&&choicesEl)new ResizeObserver(syncChoiceFade).observe(choicesEl);
-    if(typeof MutationObserver==='function'&&choicesEl)new MutationObserver(syncChoiceFade).observe(choicesEl,{childList:true,subtree:true});
     render();
-    syncChoiceFade();
+  </script>
+  <script type="module">
+    import {observeScrollFade} from '../scroll-fade.js?v=0.2.45';
+    observeScrollFade(document.getElementById('choices'));
   </script>
 </body>
 </html>
