@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mirrorReleasesUrl,trustedMirrorAsset,normalizeMirrorReleases} from '../china-mirror.js';
+import {mirrorReleasesUrl,trustedMirrorAsset,normalizeMirrorReleases,confirmedMirrorDownloadFailure} from '../china-mirror.js';
 const repo='example-owner/OneCup';
 const sha='a7'.repeat(32);
 function release(version='0.2.35',overrides={}) {
@@ -75,4 +75,16 @@ test('empty mirrors are valid; non-empty unverified responses trigger fallback; 
   for(const bad of [null,undefined,{},'[]'])assert.throws(()=>normalizeMirrorReleases(bad,repo),/Invalid mirror releases response/);
   for(const rows of [[null],[{}],[{tag_name:'2.8.4-release',prerelease:false,assets:[{name:'2.8.4-release.zip',browser_download_url:'https://gitee.com/ld/J2Cache/archive/refs/tags/2.8.4-release.zip'}]}]])assert.throws(()=>normalizeMirrorReleases(rows,repo),/No verifiable/);
   assert.equal(normalizeMirrorReleases([null,release('0.2.34',{body:''}),release()],repo).length,1);
+});
+
+test('confirmedMirrorDownloadFailure accepts audited Decaid v0.9.1 and v0.9.2 download errors only',()=>{
+  const downloadError="Couldn't install the skin. The connection took too long. Try again.";
+  const copyError="Couldn't install the skin. Check storage space and file permissions, then try again.";
+  for(const commit of ['14361a94b32888f6a81182e9e239f513d39d060c','875b7a6adc6ec11bcb0afa7113efc605fedc7861']) {
+    assert.equal(confirmedMirrorDownloadFailure({status:500,details:{error:downloadError}},commit),true);
+    assert.equal(confirmedMirrorDownloadFailure({status:500,details:{error:copyError}},commit),false);
+    assert.equal(confirmedMirrorDownloadFailure({status:502,details:{error:downloadError}},commit),false);
+    assert.equal(confirmedMirrorDownloadFailure({status:500,details:{error:downloadError,extra:1}},commit),false);
+  }
+  assert.equal(confirmedMirrorDownloadFailure({status:500,details:{error:downloadError}},'unverified-commit'),false);
 });

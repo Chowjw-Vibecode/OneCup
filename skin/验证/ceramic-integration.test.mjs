@@ -471,3 +471,29 @@ test('local cup persistence gates skin installation through busy while native ne
  f.context.cupReporter={hasPendingLocal:true};assert.equal(f.context.skinUpdateContext().busy,true);assert.equal(f.context.skinUpdateContext().canInstall,true);
  f.context.cupReporter={hasPendingLocal:false};assert.equal(f.context.skinUpdateContext().busy,false);assert.equal(f.context.skinUpdateContext().canInstall,true);
 });
+
+test('pairing help notice re-translates on language switch and clears when auto-update turns off',()=>{
+ const f=appFixture(['renderSkinUpdateSetting','skinUpdateContext']);
+ f.context.location={href:'http://localhost:25123/'};
+ f.context.window.__DECENT_HOST__={app:'decent.app',platform:'android'};
+ f.context.isUsageEnvironment=()=>true;
+ f.context.SKIN_VERSION='0.2.44';
+ f.context.dirty=()=>false;f.context.hotWaterDirty=()=>false;f.context.window.ceramicUI={canAutoUpdate:()=>true};
+ f.context.t=key=>`${f.s.language}:${key}`;
+ let enabled=true;
+ f.context.skinUpdater={get status(){return {phase:'waiting',enabled,chinaMirror:true};}};
+ f.s.language='zh';f.s.skinPairNotice='updatePairHint';
+ f.context.renderSkinUpdateSetting();
+ assert.equal(f.context.$('skinUpdatePair').hidden,false);
+ assert.equal(f.context.$('skinPairHelp').hidden,false);
+ assert.equal(f.context.$('skinPairHelp').textContent,'zh:updatePairHint');
+ f.s.language='en';
+ f.context.renderSkinUpdateSetting();
+ assert.equal(f.context.$('skinPairHelp').textContent,'en:updatePairHint');
+ enabled=false;
+ f.context.renderSkinUpdateSetting();
+ assert.equal(f.context.$('skinUpdatePair').hidden,true);
+ assert.equal(f.context.$('skinPairHelp').hidden,true);
+ assert.equal(f.context.$('skinPairHelp').textContent,'');
+ assert.equal(f.s.skinPairNotice,null);
+});

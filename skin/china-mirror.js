@@ -75,8 +75,11 @@ export function normalizeMirrorReleases(rows, repository) {
   return releases;
 }
 
-// Audited Decaid build: these complete native responses precede directory changes.
-const AUDITED_NATIVE_COMMIT='14361a94b32888f6a81182e9e239f513d39d060c';
+// Audited Decaid builds (v0.9.1, v0.9.2): these complete native responses precede directory changes.
+const AUDITED_NATIVE_COMMITS=new Set([
+ '14361a94b32888f6a81182e9e239f513d39d060c',
+ '875b7a6adc6ec11bcb0afa7113efc605fedc7861',
+]);
 const DOWNLOAD_ERRORS=new Set([
  "Couldn't install the skin. Sign in to the service and try again.",
  "Couldn't install the skin. The service refused access. Check repository access or try again later.",
@@ -88,7 +91,7 @@ const DOWNLOAD_ERRORS=new Set([
  "Couldn't install the skin. Check your internet connection and try again.",
 ]);
 export function confirmedMirrorDownloadFailure(error,nativeCommit){
- return nativeCommit===AUDITED_NATIVE_COMMIT&&error?.status===500&&
+ return AUDITED_NATIVE_COMMITS.has(nativeCommit)&&error?.status===500&&
   error.details!==null&&typeof error.details==='object'&&!Array.isArray(error.details)&&
   Object.keys(error.details).length===1&&DOWNLOAD_ERRORS.has(error.details.error);
 }

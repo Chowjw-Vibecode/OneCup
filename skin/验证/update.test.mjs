@@ -9,7 +9,7 @@ function fixture(options={}){
  const client={get:async path=>{calls.push(['get',path]);if(path==='/machine/state')return options.machineRead??{state:{state:'idle'}};skinReads++;if(options.readback&&skinReads>1) return options.readback();return{id:'this-cup',version:installed};},post:async(path,data)=>{calls.push(['post',path,data]);if(options.install)return options.install({context,client,payload:data,setInstalled:v=>installed=v});installed='0.2.29-rc.13';return{success:true};}};
  let owner=client;
  const storage=options.storage??{getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
- const updater=createSkinUpdater({currentVersion:options.currentVersion??'0.2.29-rc.12',getContext:()=>context,getClient:()=>owner,storage,events:null,now:()=>time,setTimer:(fn,delay)=>{const key=++id;tasks.set(key,{fn,at:time+delay});return key;},clearTimer:key=>tasks.delete(key),reload:()=>reloads++,onStatus:s=>statuses.push(s),fetchImpl:async(url,init)=>{checks++;calls.push(['fetch',url,init]);if(options.fetch)return options.fetch({url,context,setOwner:v=>owner=v});return{ok:true,json:async()=>[release('0.2.29-rc.13')]};}});
+ const updater=createSkinUpdater({currentVersion:options.currentVersion??'0.2.29-rc.12',getContext:()=>context,getClient:()=>owner,prepareInstall:options.prepareInstall??null,readReceipt:options.readReceipt??null,storage,events:null,now:()=>time,setTimer:(fn,delay)=>{const key=++id;tasks.set(key,{fn,at:time+delay});return key;},clearTimer:key=>tasks.delete(key),reload:()=>reloads++,onStatus:s=>statuses.push(s),fetchImpl:async(url,init)=>{checks++;calls.push(['fetch',url,init]);if(options.fetch)return options.fetch({url,context,setOwner:v=>owner=v});return{ok:true,json:async()=>[release('0.2.29-rc.13')]};}});
  async function advance(ms){const end=time+ms;let count=0;for(;;){const next=[...tasks].filter(([,t])=>t.at<=end).sort((a,b)=>a[1].at-b[1].at)[0];if(!next)break;if(++count>100)throw Error('timer loop');time=next[1].at;tasks.delete(next[0]);next[1].fn();await flush();}time=end;await flush();}
  return{updater,context,client,calls,statuses,values,advance,setInstalled:v=>installed=v,get reloads(){return reloads},get checks(){return checks},get tasks(){return tasks.size}};
 }
@@ -268,4 +268,73 @@ test('turning China off during the final native reads cancels an unsubmitted mir
  f.updater.start();f.updater.setChinaMirrorEnabled(true);f.updater.setEnabled(true);await f.advance(60_000);
  assert.equal(f.calls.filter(c=>c[0]==='post').length,0);assert.equal(JSON.parse(f.values.get(UPDATE_STORAGE_KEY)).pending,null);
  await f.advance(30_000);assert.equal(f.calls.filter(c=>c[0]==='post').length,1);assert.match(f.calls.find(c=>c[0]==='post')[2].url,/^https:\/\/github\.com\//);f.updater.dispose();
+});
+
+test('Decaid v0.9.2 paired mirror download failure falls back to the same GitHub version once',async()=>{
+ const message="Couldn't install the skin. The service refused access. Check repository access or try again later.";
+ const submitted=[];
+ let seq=0;
+ const f=fixture({
+  currentVersion:'0.2.44',
+  installed:'0.2.44',
+  fetch:async({url})=>({ok:true,json:async()=>url.startsWith('https://gitee.com/')?[mirrorRelease('0.2.45')]:[release('0.2.45'),release('0.2.46')]}),
+  prepareInstall:async(_ctx,target)=>{
+   const submit=async()=>{
+    submitted.push(target.url);
+    if(target.url.startsWith('https://gitee.com/'))throw Object.assign(Error('Native installer returned an error'),{status:500,details:{error:message}});
+    f.setInstalled('0.2.45');
+   };
+   submit.attempt='attempt_'+(++seq);
+   return submit;
+  }
+ });
+ f.context.nativeCommit='875b7a6adc6ec11bcb0afa7113efc605fedc7861';
+ f.updater.start();f.updater.setChinaMirrorEnabled(true);f.updater.setEnabled(true);
+ await f.advance(60_000);
+ assert.equal(submitted.length,1);assert.match(submitted[0],/^https:\/\/gitee\.com\//);
+ assert.equal(f.updater.status.phase,'available');assert.equal(f.updater.status.fallback,true);
+ await f.advance(30_000);
+ assert.equal(submitted.length,2);assert.match(submitted[1],/^https:\/\/github\.com\/.*onecup-0\.2\.45\.zip$/);
+ assert.equal(f.reloads,1);f.updater.dispose();
+});
+
+test('an expired pairing challenge retries shortly instead of misreporting pairing_required',async()=>{
+ let attempts=0;
+ const f=fixture({
+  currentVersion:'0.2.44',
+  installed:'0.2.44',
+  fetch:async()=>({ok:true,json:async()=>[release('0.2.45')]}),
+  prepareInstall:async()=>{
+   const id='challenge_'+(++attempts);
+   const submit=async()=>{
+    if(attempts===1)throw Object.assign(Error('Update helper rejected the request'),{status:403,details:{code:'expired'}});
+    f.setInstalled('0.2.45');
+   };
+   submit.attempt=id;
+   return submit;
+  }
+ });
+ f.updater.start();f.updater.setEnabled(true);
+ await f.advance(60_000);
+ assert.equal(attempts,1);assert.equal(f.updater.status.phase,'error');
+ assert.equal(JSON.parse(f.values.get(UPDATE_STORAGE_KEY)).pending,null);
+ await f.advance(29_999);assert.equal(attempts,1);
+ await f.advance(1);assert.equal(attempts,2);assert.equal(f.reloads,1);
+ f.updater.dispose();
+
+ const rejected=fixture({
+  currentVersion:'0.2.44',
+  installed:'0.2.44',
+  fetch:async()=>({ok:true,json:async()=>[release('0.2.45')]}),
+  prepareInstall:async()=>{
+   const submit=async()=>{throw Object.assign(Error('Update helper rejected the request'),{status:403,details:{code:'signature_rejected'}});};
+   submit.attempt='challenge_rejected';
+   return submit;
+  }
+ });
+ rejected.updater.start();rejected.updater.setEnabled(true);
+ await rejected.advance(60_000);
+ assert.equal(rejected.updater.status.phase,'pairing_required');
+ assert.equal(JSON.parse(rejected.values.get(UPDATE_STORAGE_KEY)).pending,null);
+ rejected.updater.dispose();
 });

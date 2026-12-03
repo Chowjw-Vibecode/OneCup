@@ -168,6 +168,9 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
      return;
     }
    }
+   // A 60-second pairing challenge expired before the helper accepted the POST.
+   // No installation started; release the reservation and retry shortly.
+   if(prepareInstall && error?.status===403 && error?.details?.code==='expired' && retryVersionRead(reservation))return;
    // These responses reject the route before an installer can run. Other failures remain uncertain.
    if([401,403,404,405].includes(error?.status)){
     if(read()&&saved.pending?.version===target.version){saved.pending=null;availableTarget=null;persist();emit(prepareInstall?'pairing_required':'unsupported',{version:target.version});schedule(CHECK_INTERVAL);return;}

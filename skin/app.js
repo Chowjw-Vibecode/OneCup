@@ -2740,7 +2740,11 @@ function renderSkinUpdateSetting() {
   $('chinaMirrorEnabled').textContent=t(value.chinaMirror?'settingOn':'settingOff');
   $('chinaMirrorHelp').textContent=t(value.mirrorPreferenceSaved===false?'chinaMirrorUnsaved':'chinaMirrorHelp');
   $('chinaMirrorEnabled').disabled=['installing','awaiting_confirmation','reload_pending'].includes(value.phase);
-  $('skinUpdatePair').hidden=!value.enabled || !isUsageEnvironment(skinUpdateContext());
+  const pairVisible=Boolean(value.enabled && isUsageEnvironment(skinUpdateContext()));
+  $('skinUpdatePair').hidden=!pairVisible;
+  if(!pairVisible)s.skinPairNotice=null;
+  const pairHelp=$('skinPairHelp');
+  if(pairHelp){pairHelp.hidden=!pairVisible||!s.skinPairNotice;pairHelp.textContent=pairVisible&&s.skinPairNotice?t(s.skinPairNotice):'';}
   $('skinUpdateCheck').disabled=['checking','installing','reload_pending'].includes(value.phase);
   $('skinUpdateStatus').textContent=t(labels[value.phase]??'updateWaiting')+(value.version?' · '+value.version:'')+(value.preferenceSaved===false&&value.phase!=='storage_error'?' '+t('updatePreferenceUnsaved'):'')+(['checking','current','available','error'].includes(value.phase)&&value.source?' · '+(value.source==='china'?'China / Gitee':value.fallback?'GitHub（'+(s.language==='zh'?'已回退':'fallback')+'）':'GitHub'):'');
 }
@@ -2917,8 +2921,9 @@ $("languageButton").onclick = $("settingsLanguage").onclick = toggleLanguage;
 $("settingsButton").onclick = $("connectionButton").onclick = openSettings;
 $("skinUpdateEnabled").onclick = () => { skinUpdater?.setEnabled(!skinUpdater.enabled); renderSkinUpdateSetting(); };
 $('skinUpdatePair').onclick=async()=>{
-  try { await copyPairingPublicKey(skinUpdateContext()); $('skinPairHelp').textContent=t('updatePairHint'); }
-  catch { $('skinPairHelp').textContent=t('updatePairCopyFailed'); }
+  try { await copyPairingPublicKey(skinUpdateContext()); s.skinPairNotice='updatePairHint'; }
+  catch { s.skinPairNotice='updatePairCopyFailed'; }
+  renderSkinUpdateSetting();
 };
 $("skinUpdateCheck").onclick = () => { void skinUpdater?.checkNow(); };
 $("chinaMirrorEnabled").onclick = () => { skinUpdater?.setChinaMirrorEnabled(!skinUpdater.chinaMirrorEnabled); renderSkinUpdateSetting(); };
