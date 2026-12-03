@@ -1,6 +1,7 @@
 import {profileLibraryData} from './profile-library-data.js';
 import {selectedProfileContext,profileExecutionKey} from './client.js';
 import {stageLabel} from './stage-labels.js';
+import {observeScrollFade,updateScrollFade} from './scroll-fade.js?v=0.2.45';
 
 const number = v => v !== null && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v)) ? Number(v) : null;
 const format = v => number(v) === null ? '—' : String(Math.round(Number(v) * 100) / 100);
@@ -81,6 +82,9 @@ export function mountProfileLibrary(api={}) {
  const stages=new Map();
  let guideReturnScroll=0;
  let previousInputs;
+ let fadeCleanups=[];
+ function clearScrollFades(){for(const fn of fadeCleanups)try{fn();}catch{}fadeCleanups=[];}
+ function trackScrollFade(el){if(el)fadeCleanups.push(observeScrollFade(el));}
  function takeRefreshKey(){
   const inputs=[api.getEntries?.(),favorites(),history(),language(),canApply()];
   if(previousInputs&&inputs.every((value,index)=>value===previousInputs[index]))return lastKey;
@@ -93,7 +97,7 @@ export function mountProfileLibrary(api={}) {
  const current=()=>entries().find(x=>x.id===selected?.id)||null;
  const button=(text,fn,cls='')=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;};
  const canApply=()=> !!current()?.profile?.steps?.length&&!applying&&(api.canApply?.(current())??true);
- function close(){if(!root)return;root.remove();root=null;selected=null;page='list';lastKey='';previousInputs=undefined;focusBefore?.focus?.();}
+ function close(){clearScrollFades();if(!root)return;root.remove();root=null;selected=null;page='list';lastKey='';previousInputs=undefined;focusBefore?.focus?.();}
  function dismiss(){close();api.onClose?.();}
  function back(){
   if(page==='info'){
@@ -199,22 +203,24 @@ export function mountProfileLibrary(api={}) {
   items.replaceChildren(content);
   localize(items);
   localize(note);
+  updateScrollFade(items);
  }
- fill();items.scrollTop=scroll;
+ fill();items.scrollTop=scroll;trackScrollFade(items);
  }
- function render(){if(!root)return;const previous=root.querySelector('.pl-profiles');if(previous)scroll=previous.scrollTop;root.replaceChildren();
+ function render(){clearScrollFades();if(!root)return;const previous=root.querySelector('.pl-profiles');if(previous)scroll=previous.scrollTop;root.replaceChildren();
  root.classList.toggle('pl-reading',page==='info');
- const header=el('header','pl-header');const brand=el('img','pl-brand');brand.src=new URL('./assets/ceramic/onecup-brand.svg',import.meta.url).href;brand.alt='这一杯 · OneCup';const actions=el('div','water-header-actions');actions.append(el('onecup-water'),button('关闭',dismiss));header.append(brand,el('h1','',page==='info'?'方案介绍':'选择方案'),actions);root.append(header);
+ const header=el('header','pl-header');const brand=el('img','pl-brand');brand.src=new URL('./assets/ceramic/onecup-brand.svg',import.meta.url).href;brand.alt='这一杯 · OneCup';const actions=el('div','water-header-actions');const closeBtn=button('×',dismiss,'pl-close');closeBtn.setAttribute('aria-label','关闭');actions.append(el('onecup-water'),closeBtn);header.append(brand,el('h1','',page==='info'?'方案介绍':'选择方案'),actions);root.append(header);
  if(page==='info'&&current()){
   const main=el('main','pl-main');
   renderIntroduction(main,current());
   root.append(main);
   localize(root);
+  trackScrollFade(root.querySelector('.pl-info-body'));
   return;
  }
  if(page==='info'){page='list';render();return;}
  const main=el('main','pl-main'),nav=el('nav','pl-categories');nav.setAttribute('aria-label','方案分类');for(const[id,name]of categories){const b=button(name,()=>{if(id==='community'){api.onCommunity?.();return;}category=id;query='';page='list';scroll=0;render();},id===category?'active':'');b.setAttribute('aria-current',id===category?'page':'false');nav.append(b);}const content=el('div','pl-content');main.append(nav,content);root.append(main);
- if(page==='detail')detail();else list();
+ if(page==='detail'){detail();trackScrollFade(root.querySelector('.pl-guide'));}else list();
  const foot=el('footer','pl-footer');foot.append(button('‹ 返回',back));const notice=el('p','pl-selection',selected?selected.profile.title:'请选择方案');foot.append(notice);if(page==='detail'){const apply=button('✓ 使用此方案',async()=>{if(!canApply())return;const entry=current();applying=true;apply.disabled=true;try{await api.onApply?.(entry);}finally{applying=false;if(root)render();}},'pl-apply');apply.disabled=!canApply();foot.append(apply);}root.append(foot);localize(root);
  }
  function open(entry){

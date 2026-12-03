@@ -3,7 +3,7 @@ export function openFlavorWheel({values=[],locale='zh',onConfirm=()=>{},onClose=
  const previous=document.activeElement;
  const box=document.createElement('div');box.className='flavor-wheel-overlay';
  box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');box.setAttribute('aria-label',locale==='zh'?'选择风味':'Choose flavors');
- box.style.cssText='position:fixed;inset:0;z-index:20000;background:#faf9f6';
+ box.style.cssText='position:fixed;inset:0;z-index:20000;background:var(--paper,#faf9f6)';
  const frame=document.createElement('iframe');frame.title=locale==='zh'?'风味轮':'Flavor wheel';frame.style.cssText='display:block;border:0;width:100%;height:100%';
  const indicators=[];
  let closed=false;
@@ -19,6 +19,8 @@ export function openFlavorWheel({values=[],locale='zh',onConfirm=()=>{},onClose=
      indicators.push(indicator);
     }
    }
+   const theme=document.documentElement?.dataset?.theme==='dark'?'dark':'light';
+   if(frame.contentDocument?.documentElement){if(theme==='dark')frame.contentDocument.documentElement.dataset.theme='dark';else delete frame.contentDocument.documentElement.dataset.theme;}
    frame.contentWindow.postMessage({type:'thiscup-flavor-init',values:[...values]},location.origin);
   }
   else if(event.data?.type==='thiscup-flavor-cancel')close();

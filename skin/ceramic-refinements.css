@@ -84,7 +84,7 @@ body[data-ceramic-screen=ready] #stateDetail.ghc-start-hint{justify-content:cent
 .prototype-intro-values{flex-shrink:0}
 
 /* 0.2.25: preserve the approved layout while aligning auxiliary controls. */
-html[lang^=en] .ceramic-sensory label{display:grid;grid-template-columns:6.3em 2.3em minmax(0,1fr);gap:.35vw!important;align-items:center}
+html[lang^=en] .ceramic-sensory label{display:grid;grid-template-columns:6.3em 2.3em minmax(0,1fr) auto;gap:.35vw!important;align-items:center}
 html[lang^=en] .ceramic-sensory label>span{font:600 clamp(13px,1.25vw,19px) var(--font-caption)}
 html[lang^=en] .ceramic-sensory label>small{font-size:clamp(11px,1vw,15px)}
 .ceramic-sensory input{width:100%;min-width:0}
@@ -239,6 +239,126 @@ body:is([data-ceramic-screen="ready"], [data-ceramic-screen="taste"]) .topbar #c
 /* Soft ceramic backing keeps steam clock numerals legible over bright milk highlights. */
 .ceramic-steam-clock {
   background: radial-gradient(ellipse closest-side, rgba(250, 248, 241, 0.92) 0%, rgba(250, 248, 241, 0.82) 72%, rgba(250, 248, 241, 0) 100%);
+}
+
+/* Dynamic scroll fade via CSS mask: never blocks touches or clicks. */
+.scroll-more-below {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 26px), transparent 100%);
+}
+#settingsDialog .dialog-content {
+  padding-top: 20px;
+  padding-bottom: 28px;
+}
+/* Align the auto-update and China mirror switches to the same right column. */
+#settingsDialog .setting-row:has(#skinUpdateEnabled) #skinUpdateCheck {
+  grid-column: 2;
+  grid-row: 1;
+}
+#settingsDialog .setting-row:has(#skinUpdateEnabled) #skinUpdateEnabled {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+#settingsDialog .setting-row:has(#chinaMirrorEnabled) #chinaMirrorEnabled {
+  justify-self: end;
+}
+
+/* Keep brew progress percent clear of the right viewport edge. */
+body[data-ceramic-screen="brew"] .progress-track {
+  right: 5.5vw;
+}
+body[data-ceramic-screen="brew"] #ceramicWeightPercent {
+  right: 1vw;
+}
+
+/* Keep taste sensory labels horizontally balanced and bottom actions cohesive. */
+body[data-ceramic-screen="taste"] .ceramic-sensory label > small:last-of-type {
+  position: static;
+}
+body[data-ceramic-screen="taste"] .ceramic-next-actions :is(button, #ceramicTweak, #ceramicChangeProfile, #ceramicTasteSteam, #ceramicRepeat) {
+  border: 1px solid var(--line);
+  border-radius: 4vw;
+  background: var(--raised);
+  padding-inline: 1.1vw;
+}
+body[data-ceramic-screen="taste"] #ceramicRepeat {
+  border-color: #a9d2e6;
+}
+
+/* Dark theme coverage for ceramic reference surfaces, intro and hot-water run view. */
+:root[data-theme="dark"] body[data-ceramic-screen="taste"] .recipe-rail::before {
+  background: #1e3b47;
+}
+:root[data-theme="dark"] body[data-ceramic-screen="taste"] #ceramicTastePanel {
+  background: linear-gradient(145deg, #243c46, #1d323b) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 2vw !important;
+  box-shadow: 0 .4vw 1.2vw #0006 !important;
+}
+:root[data-theme="dark"] body[data-ceramic-screen="taste"] #ceramicLike {
+  background: var(--input);
+  border-color: var(--line);
+  box-shadow: none;
+}
+:root[data-theme="dark"] .ceramic-segmented button.selected,
+:root[data-theme="dark"] .ceramic-segmented button[aria-pressed="true"] {
+  background: #875338;
+  color: #fff7f0;
+}
+:root[data-theme="dark"] body[data-ceramic-screen="taste"] #ceramicNote {
+  background: var(--input);
+  border-color: var(--line);
+  color: var(--ink);
+  box-shadow: none;
+}
+:root[data-theme="dark"] body[data-ceramic-screen="taste"] #ceramicRepeat {
+  background: linear-gradient(145deg, #264957, #1f3d4a);
+  border-color: #467285;
+}
+:root[data-theme="dark"] body[data-ceramic-screen="brew"] .instruments:before {
+  background: linear-gradient(120deg, #1f3b47, #1a323d);
+  border-radius: 0 24% 25% 0 / 0 35% 33% 0;
+}
+:root[data-theme="dark"] .ceramic-adjust-dialog > .dialog-content:before {
+  background: #1e3a46;
+}
+:root[data-theme="dark"] .ceramic-adjust-dialog .parameters {
+  background: linear-gradient(145deg, #243b45, #1c313a);
+  box-shadow: inset 0 0 0 1px var(--line), 0 1vw 1.8vw #0005;
+}
+:root[data-theme="dark"] .prototype-intro {
+  background: var(--paper);
+}
+:root[data-theme="dark"] .prototype-intro-main::before {
+  background: linear-gradient(105deg, #1f3b47, #1a323d);
+}
+:root[data-theme="dark"] .prototype-intro-targets {
+  background: var(--raised);
+  border-color: var(--line);
+  box-shadow: none;
+}
+:root[data-theme="dark"] .prototype-intro-targets svg text {
+  fill: var(--muted);
+}
+:root[data-theme="dark"] #ceramicWaterRunning .water-clock:before {
+  background: #1f3b47;
+}
+:root[data-theme="dark"] #ceramicWaterRunning .water-clock,
+:root[data-theme="dark"] #ceramicWaterRunning .water-readings {
+  background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line), 0 10px 24px #0006;
+}
+:root[data-theme="dark"] .ceramic-steam-clock {
+  background: radial-gradient(ellipse closest-side, rgba(23, 42, 50, 0.92) 0%, rgba(23, 42, 50, 0.82) 72%, rgba(23, 42, 50, 0) 100%);
+  color: var(--ink);
+}
+:root[data-theme="dark"] .ceramic-steam-params {
+  background: linear-gradient(145deg, #243b45, #1c313a);
+  box-shadow: inset 0 0 0 1px var(--line), 0 .6vw 1.2vw #0006;
+}
+:root[data-theme="dark"] .ceramic-steam-purge {
+  color: var(--ink);
 }
 
 /* Keep disabled primary buttons legible under bright bar lighting instead of washed-out orange. */

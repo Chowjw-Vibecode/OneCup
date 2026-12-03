@@ -177,3 +177,97 @@
 }
 .gp-dialog :is(.gp-devices,.gp-rename)>footer{justify-content:space-between;gap:2cqw;align-items:stretch}
 .gp-dialog :is(.gp-devices,.gp-rename)>footer>.gp-stop{font-size:clamp(16px,1.5cqw,24px)!important;min-height:48px;padding:.7cqw 1.4cqw;border-radius:1.4cqw;background:#fffdf8}
+
+:root[data-theme="dark"] .gp-overlay {
+  background: var(--paper, #172a32);
+  color: var(--ink, #ecf2f1);
+}
+:root[data-theme="dark"] .gp-brand {
+  mix-blend-mode: normal;
+}
+:root[data-theme="dark"] .gp-brand .onecup-brand-art {
+  filter: brightness(0) invert(.94) !important;
+}
+:root[data-theme="dark"] .gp-dialog {
+  background: var(--paper, #172a32);
+}
+:root[data-theme="dark"] .gp-dialog:before,
+:root[data-theme="dark"] .gp-dialog:after {
+  background: linear-gradient(135deg, #1f3c48, #19323d);
+}
+:root[data-theme="dark"] .gp-state,
+:root[data-theme="dark"] .gp-link,
+:root[data-theme="dark"] .gp-back,
+:root[data-theme="dark"] .gp-parameter small,
+:root[data-theme="dark"] .gp-dialog .gp-live strong,
+:root[data-theme="dark"] .gp-dialog .gp-empty strong {
+  color: var(--ink, #ecf2f1) !important;
+}
+:root[data-theme="dark"] .gp-feedback,
+:root[data-theme="dark"] .gp-save small,
+:root[data-theme="dark"] .gp-dialog .gp-live,
+:root[data-theme="dark"] .gp-dialog .gp-timed-note,
+:root[data-theme="dark"] .gp-device-select small,
+:root[data-theme="dark"] .gp-device-card small,
+:root[data-theme="dark"] .gp-device-card span,
+:root[data-theme="dark"] .gp-dialog .gp-empty {
+  color: var(--muted, #b6c8cf);
+}
+:root[data-theme="dark"] .gp-mode,
+:root[data-theme="dark"] .gp-parameters,
+:root[data-theme="dark"] .gp-device-select,
+:root[data-theme="dark"] .gp-device-card,
+:root[data-theme="dark"] .gp-recipe,
+:root[data-theme="dark"] .gp-subview,
+:root[data-theme="dark"] .gp-keypad,
+:root[data-theme="dark"] .gp-error-modal > div {
+  background: #213740 !important;
+  border-color: #3d5866 !important;
+  box-shadow: none !important;
+  color: var(--ink, #ecf2f1);
+}
+:root[data-theme="dark"] .gp-dialog .gp-subview:before {
+  background: linear-gradient(120deg, #1f3c48aa, #19323d44);
+}
+:root[data-theme="dark"] .gp-mode button {
+  color: var(--ink, #ecf2f1);
+}
+:root[data-theme="dark"] .gp-mode button.selected {
+  background: linear-gradient(145deg, #8b5638, #75462c);
+  border-color: #b47855;
+  color: #fff8f2;
+  box-shadow: none;
+}
+:root[data-theme="dark"] .gp-parameter,
+:root[data-theme="dark"] .gp-search,
+:root[data-theme="dark"] .gp-rename input {
+  background: #172a32 !important;
+  border-color: #3f5a68 !important;
+  box-shadow: none !important;
+  color: var(--ink, #ecf2f1);
+}
+:root[data-theme="dark"] .gp-round,
+:root[data-theme="dark"] .gp-save-actions > .gp-button,
+:root[data-theme="dark"] .gp-keys button,
+:root[data-theme="dark"] .gp-dialog .gp-live .gp-link,
+:root[data-theme="dark"] .gp-dialog .gp-subview .gp-subheader > .gp-back,
+:root[data-theme="dark"] .gp-dialog .gp-subview .gp-subheader .water-header-actions > :is(.gp-button, .gp-stop),
+:root[data-theme="dark"] .gp-dialog :is(.gp-devices, .gp-rename) > footer > .gp-stop {
+  background: #27404b !important;
+  border-color: #44606e !important;
+  box-shadow: none !important;
+  color: var(--ink, #ecf2f1) !important;
+}
+:root[data-theme="dark"] .gp-parameter-row,
+:root[data-theme="dark"] .gp-footer,
+:root[data-theme="dark"] .gp-save,
+:root[data-theme="dark"] .gp-dialog .gp-subview .gp-subheader {
+  border-color: #c0d5e32b;
+}
+:root[data-theme="dark"] .gp-device-card.selected {
+  background: #284b5b !important;
+  border-color: #6ea3bc !important;
+}
+:root[data-theme="dark"] .gp-primary {
+  color: #102c3a !important;
+}

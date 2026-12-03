@@ -16,6 +16,7 @@ import {copyPairingPublicKey,preparePairedInstall,readPairedReceipt} from "./upd
 import { createSkinUpdater } from "./update.js?v=0.2.45";
 import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.45';
 import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.45";
+import { observeScrollFade, updateScrollFade } from "./scroll-fade.js?v=0.2.45";
 
 const $ = (id) => document.getElementById(id);
 const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
@@ -2756,10 +2757,14 @@ function skinUpdateContext() {
     busy:s.busy||Boolean(s.awaiting)||running()||cupReporter?.hasPendingLocal===true,
     canInstall:!s.skinUpdating&&!s.modal&&!dialog&&!s.stopPending&&!s.stopAwaiting&&!s.displayDirty&&!s.favoriteBusy&&!s.scaleBusy&&!s.scaleTimerBusy&&!s.workflowConflict&&s.inventorySync?.status!=='pending'&&!grinderBusy&&!dirty()&&!hotWaterDirty()&&window.ceramicUI?.canAutoUpdate?.()===true};
 }
+let stopSettingsScrollFade = null;
 function openSettings() {
   renderSettings();
   $("settingsError").textContent = "";
   openDialog("settingsDialog");
+  const content = $("settingsDialog")?.querySelector(".dialog-content");
+  if (content && !stopSettingsScrollFade) stopSettingsScrollFade = observeScrollFade(content);
+  else if (content) updateScrollFade(content);
   displayManager?.refresh();
 }
 

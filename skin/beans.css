@@ -115,3 +115,75 @@
 
 .beans-overlay .beans-choice { align-items: stretch; }
 .beans-overlay .beans-choice button { min-height: 100px; height: 100%; }
+
+:root[data-theme="dark"] .beans-overlay {
+  background: var(--paper, #172a32);
+  color: var(--ink, #ecf2f1);
+  --bean-line: #c0d5e32b;
+  --bean-paper: #20333a;
+}
+:root[data-theme="dark"] .beans-brand {
+  mix-blend-mode: normal;
+}
+:root[data-theme="dark"] .beans-brand .onecup-brand-art {
+  filter: brightness(0) invert(.94) !important;
+}
+:root[data-theme="dark"] .beans-stage:before {
+  background: linear-gradient(115deg, #1f3d4a, #1a333f);
+}
+:root[data-theme="dark"] .beans-card,
+:root[data-theme="dark"] .beans-overlay .beans-stage .beans-card.is-empty {
+  background: linear-gradient(145deg, #243c46, #1c313a);
+  border-color: #3a5461;
+  box-shadow: inset 0 0 0 1px #c0d5e31c, 0 8px 20px #0006;
+}
+:root[data-theme="dark"] .beans-edit,
+:root[data-theme="dark"] .beans-description,
+:root[data-theme="dark"] .beans-date,
+:root[data-theme="dark"] .beans-list small,
+:root[data-theme="dark"] .beans-weight-kind,
+:root[data-theme="dark"] .beans-busy,
+:root[data-theme="dark"] .beans-sheet p,
+:root[data-theme="dark"] .beans-choice button small {
+  color: var(--muted, #b6c8cf) !important;
+}
+:root[data-theme="dark"] .beans-soft {
+  background: linear-gradient(145deg, #28424d, #203640) !important;
+  border-color: #425e6b !important;
+  box-shadow: none !important;
+}
+:root[data-theme="dark"] .beans-overlay .beans-search {
+  background-color: #1c3039;
+  color: var(--ink, #ecf2f1);
+  box-shadow: inset 0 0 0 1px #3e5866;
+}
+:root[data-theme="dark"] .beans-list > button.selected {
+  background: linear-gradient(110deg, #274c5c, #234352);
+}
+:root[data-theme="dark"] .beans-primary {
+  color: #102c3a !important;
+}
+:root[data-theme="dark"] .beans-sheet {
+  background: #20353e;
+  color: var(--ink, #ecf2f1);
+  box-shadow: inset 0 0 0 1px #3b5562, 0 15px 50px #0008;
+}
+:root[data-theme="dark"] .beans-sheet input {
+  background: #172a32;
+  border-color: #445f6d;
+  color: var(--ink, #ecf2f1);
+}
+:root[data-theme="dark"] .beans-overlay .beans-weight-preview {
+  background: #1a2f38;
+}
+:root[data-theme="dark"] .beans-overlay .beans-net-result b {
+  color: #8ad4e3;
+}
+:root[data-theme="dark"] .beans-overlay .beans-stage .beans-unlink {
+  border-color: #4d6a78;
+}
+:root[data-theme="dark"] .beans-error {
+  background: #442b23;
+  color: #ffd7c7;
+  border-color: #9e5a42;
+}

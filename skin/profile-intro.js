@@ -1,6 +1,7 @@
 import {profileLibraryData} from './profile-library-data.js';
 import {stageLabel} from "./stage-labels.js?v=0.2.45";
 import {guardDismissClick} from './dismiss-guard.js?v=0.2.45';
+import {observeScrollFade} from './scroll-fade.js?v=0.2.45';
 
 const numeric = value => value === null || value === undefined || value === '' || typeof value === 'boolean' || !Number.isFinite(Number(value)) ? null : Number(value);
 const format = value => numeric(value) === null ? '—' : String(Math.round(Number(value) * 100) / 100);
@@ -99,7 +100,7 @@ export function profileIntroMarkup(workflow, language = 'zh') {
 
 export function mountProfileIntro(api) {
   const doc = globalThis.document, s = api.state, trigger = doc.getElementById('recipeName');
-  let screen = null, snapshot = null, endpoint = null, language = null;
+  let screen = null, snapshot = null, endpoint = null, language = null, stopFade = null;
   let referenceRequest = 0;
   const running = () => Boolean(api.isRunning?.() ?? api.running?.());
   const workflow = () => api.getWorkflow?.() ?? s.workflow;
@@ -108,6 +109,7 @@ export function mountProfileIntro(api) {
   function close({restoreFocus = true, render = true} = {}) {
     if (!screen) return;
     referenceRequest++;
+    stopFade?.(); stopFade = null;
     screen.hidden = true; screen = null;
     doc.removeEventListener('keydown', onKey, true);
     if (s.modal === 'profileIntroDialog') s.modal = null;
@@ -187,6 +189,8 @@ export function mountProfileIntro(api) {
     screen.querySelector('[data-intro-adjust]').onclick = event => {if (!editable()) return;guardDismissClick(event);close({restoreFocus:false,render:false});doc.getElementById('ceramicAdjust')?.click();};
     screen.querySelector('[data-intro-adjust]').disabled = !editable();
     doc.body.append(screen); doc.addEventListener('keydown', onKey, true);
+    stopFade?.();
+    stopFade = observeScrollFade(screen.querySelector('.prototype-intro-targets'));
     api.openDialog('profileIntroDialog');
     screen?.querySelector('[data-intro-back]')?.focus();
   }

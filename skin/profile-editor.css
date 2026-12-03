@@ -21,3 +21,64 @@
 .pe-overlay button.pe-global.selected{background:#c2e7f8!important}
 
 .pe-stage header .pe-brand{display:block;width:28.5vw;height:4.4vw;flex:none;line-height:0}.pe-brand .onecup-brand-art{display:block;width:100%;height:100%;object-fit:contain}
+
+:root[data-theme="dark"] .pe-overlay {
+  background: var(--paper, #172a32);
+  color: var(--ink, #ecf2f1);
+}
+:root[data-theme="dark"] .pe-stage {
+  background: radial-gradient(ellipse at 10% 48%, #1f3c48 0%, #1a333e 42%, transparent 43%);
+}
+:root[data-theme="dark"] .pe-brand .onecup-brand-art {
+  filter: brightness(0) invert(.94);
+}
+:root[data-theme="dark"] .pe-overlay article,
+:root[data-theme="dark"] .pe-confirm > div {
+  background: #213740;
+  box-shadow: inset 0 0 0 1px #3b5562, 0 8px 22px #0006;
+  color: var(--ink, #ecf2f1);
+}
+:root[data-theme="dark"] .pe-fields input,
+:root[data-theme="dark"] .pe-fields select,
+:root[data-theme="dark"] .pe-fields textarea {
+  background: #172a32;
+  border-color: #425d6b;
+  color: var(--ink, #ecf2f1);
+  box-shadow: none;
+}
+:root[data-theme="dark"] .pe-fields label,
+:root[data-theme="dark"] .pe-stage-list small,
+:root[data-theme="dark"] .pe-stage footer p,
+:root[data-theme="dark"] .pe-overlay .pe-field-hint,
+:root[data-theme="dark"] .pe-overlay .pe-confirm p {
+  color: var(--muted, #b6c8cf);
+}
+:root[data-theme="dark"] .pe-stage-list button,
+:root[data-theme="dark"] .pe-section,
+:root[data-theme="dark"] .pe-stage footer {
+  border-color: #c0d5e32b;
+}
+:root[data-theme="dark"] .pe-overlay button.selected,
+:root[data-theme="dark"] .pe-overlay button.pe-global.selected {
+  background: #284b5b !important;
+}
+:root[data-theme="dark"] .pe-soft,
+:root[data-theme="dark"] .pe-scroll-cue {
+  background: #26404b !important;
+  border-color: #456270 !important;
+  box-shadow: none !important;
+  color: var(--ink, #ecf2f1);
+}
+:root[data-theme="dark"] .pe-primary {
+  color: #102c3a !important;
+}
+:root[data-theme="dark"] .pe-overlay button.pe-danger {
+  background: #472822;
+  border-color: #9e5a4d;
+  color: #ffd3c8;
+}
+:root[data-theme="dark"] .pe-error {
+  background: #472822;
+  border-color: #9e5a4d;
+  color: #ffd3c8;
+}
