@@ -40,10 +40,13 @@ textarea,
 svg text {
   font-family: var(--font-ui);
 }
-/* Independently loaded panels keep the same title/control family. */
-body :is(.gp-overlay, .beans-overlay, .pe-overlay),
-body :is(.pe-fields input, .pe-fields select, .pe-fields textarea) {
+/* Independently loaded panels keep the same title/control family, while
+   structured editor fields stay sans-serif for consistent scanning. */
+body :is(.gp-overlay, .beans-overlay, .pe-overlay) {
   font-family: var(--font-ui);
+}
+body :is(.pe-fields input, .pe-fields select, .pe-fields textarea) {
+  font-family: var(--font-caption);
 }
 /* Headlines and substantial controls use a medium Song-style face. Existing
    font-size and long-name selectors are preserved unless measured below. */
@@ -317,4 +320,20 @@ body[data-ceramic-screen='taste'] .ceramic-taste-actions .button {
 }
 html:lang(en) body[data-ceramic-screen='taste'] .ceramic-taste-actions .button {
   font-size: clamp(18px, 1.8vw, 32px);
+}
+
+/* Live telemetry and timers use tabular numerals to prevent horizontal jitter. */
+body :is(
+  .gauge-reading strong,
+  #liveTemperature,
+  .weight-reading strong,
+  #liveTime,
+  #ceramicWeightPercent,
+  #ceramicChartReadout strong,
+  .ceramic-steam-clock > strong,
+  .ceramic-steam-clock b,
+  .gp-live > strong
+) {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum';
 }

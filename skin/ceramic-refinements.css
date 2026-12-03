@@ -14,7 +14,7 @@
 .gp-feedback{min-height:20px;white-space:nowrap}
 body[data-ceramic-screen=brew] .brew-stage{height:108.8%;grid-template-rows:37vh minmax(0,1fr);gap:1.5vh}
 body[data-ceramic-screen=brew] .chart-header{padding-top:0;min-height:3.5vh;height:3.5vh;align-items:center}
-body:is([data-ceramic-screen=brew],[data-ceramic-screen=taste]) .legend{flex-wrap:nowrap;gap:.9vw;font-size:1.08vw;white-space:nowrap}
+body:is([data-ceramic-screen=brew],[data-ceramic-screen=taste]) .legend{flex-wrap:nowrap;gap:.9vw;font-size:clamp(12px,1.08vw,18px);white-space:nowrap}
 body:is([data-ceramic-screen=brew],[data-ceramic-screen=taste]) .legend>span,body:is([data-ceramic-screen=brew],[data-ceramic-screen=taste]) .legend #ceramicWeightLegend,body:is([data-ceramic-screen=brew],[data-ceramic-screen=taste]) .legend>span:has(.cupweight-color){flex:0 0 auto;order:initial}
 body:is([data-ceramic-screen=brew],[data-ceramic-screen=taste]) .legend i{width:1.8vw;flex-shrink:0}
 html[lang^=en] body:is([data-ceramic-screen=brew],[data-ceramic-screen=taste]) .legend{gap:.6vw}
@@ -65,7 +65,7 @@ body[data-ceramic-screen=ready] .ceramic-recipe-title:hover{text-decoration:unde
 .prototype-intro-step{display:grid;grid-template-columns:38px 1fr auto;gap:1vw;padding:1.4vh 0;border-top:1px solid var(--line);align-items:center}
 .prototype-intro-step>b{font:600 2vw var(--font-number);color:var(--muted)}
 .prototype-intro-step h4{font:600 1.6vw var(--font-ui);margin:0 0 .6vh}
-.prototype-intro-step p{font:1.05vw/1.6 var(--font-caption);margin:0;color:var(--muted)}
+.prototype-intro-step p{font:clamp(12px,1.05vw,17px)/1.6 var(--font-caption);margin:0;color:var(--muted)}
 .prototype-intro-step>strong{font:600 2vw var(--font-number);white-space:nowrap}
 .prototype-intro>footer{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:0 1.2vw}
 .prototype-intro>footer button:first-child{font:1.8vw var(--font-ui);padding:1vw;min-height:44px}
@@ -154,7 +154,7 @@ body[data-ceramic-screen=ready] .ceramic-beans-link strong{font-size:1.85vw;font
 /* Machine-backed steam stop mode, separate from recipe parameters. */
 .ceramic-steam-purge{display:grid;grid-template-columns:1fr auto;gap:.35rem 1rem;align-items:center;padding:.5rem 1rem;color:var(--ink,#123b50);font-size:clamp(14px,1.35vw,21px)}
 .ceramic-steam-purge small{grid-column:1/-1;font-size:.65em;line-height:1.4;opacity:.8}
-.ceramic-steam-purge input{appearance:none;width:44px;height:25px;border-radius:20px;background:#becad0;border:1px solid #9cacb4;position:relative;cursor:pointer;margin:0}
+.ceramic-steam-purge input{appearance:none;width:44px;min-width:44px;height:25px;min-height:0;padding:0;flex-shrink:0;border-radius:20px;background:#becad0;border:1px solid #9cacb4;position:relative;cursor:pointer;margin:0}
 .ceramic-steam-purge input:before{content:'';position:absolute;width:19px;height:19px;left:2px;top:2px;background:#fffdf8;border-radius:50%;transition:transform .15s}
 .ceramic-steam-purge input:checked{background:#f2a575;border-color:#dc9368}
 .ceramic-steam-purge input:checked:before{transform:translateX(19px)}
@@ -223,9 +223,36 @@ body[data-ceramic-screen=brew] .chart-wrap{margin-left:-2.4vw;width:calc(100% + 
   border: 0;
   background: transparent;
   color: var(--ink);
-  font: 600 15px/1.1 system-ui, sans-serif;
+  font: 600 15px/1.1 var(--font-caption);
   white-space: nowrap;
 }
 .topbar #shotHistoryButton svg { width: 21px; height: 21px; }
 body:is([data-ceramic-screen="ready"], [data-ceramic-screen="taste"]) .topbar #shotHistoryButton { display: inline-flex; }
 body:is([data-ceramic-screen="ready"], [data-ceramic-screen="taste"]) .topbar #connectionButton { margin-inline-start: 0; }
+
+/* Keep URL inputs legible without serif strokes. */
+#settingsDialog #serverUrl {
+  font-family: var(--font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Soft ceramic backing keeps steam clock numerals legible over bright milk highlights. */
+.ceramic-steam-clock {
+  background: radial-gradient(ellipse closest-side, rgba(250, 248, 241, 0.92) 0%, rgba(250, 248, 241, 0.82) 72%, rgba(250, 248, 241, 0) 100%);
+}
+
+/* Keep disabled primary buttons legible under bright bar lighting instead of washed-out orange. */
+:is(#applyDraft, #applyProfile, #ceramicSaveNote, #ceramicSteamStop, #ceramicSteamApply, .gp-dialog .gp-primary, .beans-stage .beans-primary, .button.primary, .start-button):disabled {
+  opacity: 1 !important;
+  background: #ece8df !important;
+  border: 1px solid #cfc9bc !important;
+  border-radius: 1.2vw !important;
+  box-shadow: none !important;
+  color: #556773 !important;
+}
+:root[data-theme="dark"] :is(#applyDraft, #applyProfile, #ceramicSaveNote, #ceramicSteamStop, #ceramicSteamApply, .gp-dialog .gp-primary, .beans-stage .beans-primary, .button.primary, .start-button):disabled {
+  opacity: 1 !important;
+  background: #2b3a41 !important;
+  border-color: #455962 !important;
+  color: #8fa3ac !important;
+}

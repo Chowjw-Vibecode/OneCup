@@ -223,8 +223,8 @@ export function mountGrinderUI(container,{client,getWorkflow,getProfileIdentity=
     const actualFeed=deviceValues.feedRpm;
     const coldReadback=connected()&&!validReadback(state);
     const gapReading=devicePending()||!connected()?'— μm':coldReadback?t('unconfirmed'):actualGap!=null?`${actualGap} μm`:'— μm';
-    const rpmReading=devicePending()||!connected()?'— rpm':coldReadback?'':actualRpm!=null?`${actualRpm} rpm`:'— rpm';
-    const feedReading=devicePending()||!connected()?'— rpm':coldReadback?'':actualFeed!=null?`${actualFeed} rpm`:'— rpm';
+    const rpmReading=devicePending()||!connected()?'— rpm':coldReadback?'—':actualRpm!=null?`${actualRpm} rpm`:'— rpm';
+    const feedReading=devicePending()||!connected()?'— rpm':coldReadback?'—':actualFeed!=null?`${actualFeed} rpm`:'— rpm';
     // Connection copy describes current state; action receipts remain historical.
     const connectionCopy=['connectedRecipe','connectedRead','previousSettings','needsSettings','disconnected'].some(key=>note===t(key));
     const currentNote=connectionCopy?connectionNote():note;
