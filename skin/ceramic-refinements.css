@@ -242,7 +242,7 @@ body:is([data-ceramic-screen="ready"], [data-ceramic-screen="taste"]) .topbar #c
 }
 
 /* Keep disabled primary buttons legible under bright bar lighting instead of washed-out orange. */
-:is(#applyDraft, #applyProfile, #ceramicSaveNote, #ceramicSteamStop, #ceramicSteamApply, .gp-dialog .gp-primary, .beans-stage .beans-primary, .button.primary, .start-button):disabled {
+:root :is(#applyDraft, #applyProfile, #ceramicSaveNote, #ceramicSteamStop, #ceramicSteamApply, .gp-dialog .gp-primary, .beans-stage .beans-primary, .button.primary, .start-button):disabled {
   opacity: 1 !important;
   background: #ece8df !important;
   border: 1px solid #cfc9bc !important;

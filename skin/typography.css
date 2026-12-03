@@ -154,7 +154,7 @@ body :is(
   .ceramic-steam-param small,
   .gp-parameter strong,
   .gp-parameter small,
-  .gp-live > strong,
+  .gp-live strong,
   .gp-keypad-reading > strong,
   .gp-keypad-reading > span,
   .gp-keys button,
@@ -167,8 +167,6 @@ body :is(
   [data-font='number']
 ) {
   font-family: var(--font-number) !important;
-  font-variant-numeric: normal;
-  font-feature-settings: normal;
 }
 /* Approved tasting board, 1586 × 992: 71 px title; 54 px values; 23 px
    captions. Narrow-screen lower bounds preserve legibility. Long names
@@ -329,10 +327,11 @@ body :is(
   .weight-reading strong,
   #liveTime,
   #ceramicWeightPercent,
-  #ceramicChartReadout strong,
+  #ceramicChartReadout,
+  #ceramicCupFlow,
   .ceramic-steam-clock > strong,
   .ceramic-steam-clock b,
-  .gp-live > strong
+  .gp-live strong
 ) {
   font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum';
