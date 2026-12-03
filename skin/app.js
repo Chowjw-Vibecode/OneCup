@@ -1,21 +1,21 @@
-import {registerWaterStatus,updateWaterStatus} from "./water-status.js?v=0.2.44";
-import {mountProfileLibrary,libraryHistoryIdentity} from "./profile-library.js?v=0.2.44";
+import {registerWaterStatus,updateWaterStatus} from "./water-status.js?v=0.2.45";
+import {mountProfileLibrary,libraryHistoryIdentity} from "./profile-library.js?v=0.2.45";
 import {isPreparation,isProfileSample,shotMeasurements,collapseProgress} from "./brew-timeline.js";
-import {stageLabel} from "./stage-labels.js?v=0.2.44";
-import {pendingInventoryIds,pendingInventoryCursor,rememberInventoryAttempt,rememberInventoryShot,forgetInventoryShot} from "./inventory-pending.js?v=0.2.44";
-import {consumeSavedShot} from "./shot-inventory.js?v=0.2.44";
-import {telemetryPath} from "./chart-path.js?v=0.2.44";
-import {setGroupHeadHint} from "./ghc-icons.js?v=0.2.44";
-import {mountProfileIntro} from "./profile-intro.js?v=0.2.44";
-import {mountOnlineProfiles} from "./online-profiles.js?v=0.2.44";
-import {mountCeramic} from "./ceramic-ui.js?v=0.2.44";
-import {paintGauge,gaugeSpec} from "./instruments.js?v=0.2.44";
-import { DecaidClient, selectedProfileContext, profileExecutionKey, resolveProfileIdentity, rebaseWorkflowDraft } from "./client.js?v=0.2.44";
-import { createDisplayManager, DEFAULT_DISPLAY_PREFERENCES } from "./display.js?v=0.2.44";
-import {copyPairingPublicKey,preparePairedInstall,readPairedReceipt} from "./update-pairing.js?v=0.2.44";
-import { createSkinUpdater } from "./update.js?v=0.2.44";
-import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.44';
-import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.44";
+import {stageLabel} from "./stage-labels.js?v=0.2.45";
+import {pendingInventoryIds,pendingInventoryCursor,rememberInventoryAttempt,rememberInventoryShot,forgetInventoryShot} from "./inventory-pending.js?v=0.2.45";
+import {consumeSavedShot} from "./shot-inventory.js?v=0.2.45";
+import {telemetryPath} from "./chart-path.js?v=0.2.45";
+import {setGroupHeadHint} from "./ghc-icons.js?v=0.2.45";
+import {mountProfileIntro} from "./profile-intro.js?v=0.2.45";
+import {mountOnlineProfiles} from "./online-profiles.js?v=0.2.45";
+import {mountCeramic} from "./ceramic-ui.js?v=0.2.45";
+import {paintGauge,gaugeSpec} from "./instruments.js?v=0.2.45";
+import { DecaidClient, selectedProfileContext, profileExecutionKey, resolveProfileIdentity, rebaseWorkflowDraft } from "./client.js?v=0.2.45";
+import { createDisplayManager, DEFAULT_DISPLAY_PREFERENCES } from "./display.js?v=0.2.45";
+import {copyPairingPublicKey,preparePairedInstall,readPairedReceipt} from "./update-pairing.js?v=0.2.45";
+import { createSkinUpdater } from "./update.js?v=0.2.45";
+import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.45';
+import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.45";
 
 const $ = (id) => document.getElementById(id);
 const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
@@ -68,7 +68,7 @@ let cupPersistenceWarningAt=0;
 let skinUpdater;
 registerWaterStatus();
 
-const SKIN_VERSION = "0.2.44";
+const SKIN_VERSION = "0.2.45";
 const s = {
   language: store.get("language", "zh"),
   theme: store.get("theme", "light"),
