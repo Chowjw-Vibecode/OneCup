@@ -271,3 +271,12 @@
 :root[data-theme="dark"] .gp-primary {
   color: #102c3a !important;
 }
+
+/* Keep the English start label on one line when Stop shares the footer. */
+html:lang(en) .gp-dialog .gp-run-actions:has(> .gp-stop:not([hidden])) > [data-gp="start"] {
+  font-size: clamp(14px, 1.65cqw, 23px) !important;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  padding-inline: .7cqw;
+}
