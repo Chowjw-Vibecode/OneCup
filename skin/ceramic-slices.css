@@ -144,7 +144,6 @@ body[data-ceramic-screen=ready] #stateDetail{min-height:0;padding-top:1.4vw;padd
 :root[data-theme=dark] .ceramic-steam-params{background:var(--raised);box-shadow:none}
 :root[data-theme=dark] .ceramic-steam-clock{color:#082c46}
 :root[data-theme=dark] .ceramic-adjust-dialog>.dialog-content:before{background:var(--accent-soft)}
-:root[data-theme=dark] :is(.gp-brand,.beans-brand) img.onecup-brand-art{filter:none!important}
 :root[data-theme=dark] body[data-ceramic-screen=taste] #ceramicTastePanel{background:var(--panel);box-shadow:none}
 :root[data-theme=dark] body[data-ceramic-screen=taste] :is(#ceramicLike,#ceramicNote){background:var(--input);box-shadow:none}
 :root[data-theme=dark] body[data-ceramic-screen=taste] .recipe-rail::before{background:var(--accent-soft)}
