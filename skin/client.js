@@ -1,6 +1,6 @@
 // Decaid 0.9 REST/WS adapter. Commands are never replayed after a timeout.
-import {validWaterHeight} from './water-status.js?v=0.2.45';
-import {createGrinderClient} from './grinder.js?v=0.2.45';
+import {validWaterHeight} from './water-status.js?v=0.2.46';
+import {createGrinderClient} from './grinder.js?v=0.2.46';
 // Shared by the library preview and the actual selection write.
 export function selectedProfileContext(entry,currentContext={}) {
   const profile=entry?.profile||entry||{},context={...currentContext};
@@ -66,8 +66,8 @@ export class DecaidClient {
     this.fetcher = options.fetch || globalThis.fetch.bind(globalThis);
     this.grinder = createGrinderClient({baseUrl:this.baseUrl,fetchImpl:this.fetcher});
     this.Socket = options.WebSocket || globalThis.WebSocket;
-    this.snapshot = {machine:null, scale:null, shotState:null, water:null, waterMachine:null, devices:[]};
-    this.connection = {connected:false,machineConnected:false,scaleConnected:false,stale:true,error:null};
+    this.snapshot = {machine:null, scale:null, shotState:null, water:null, waterMachine:null, devices:[], deviceConnectionStatus:null};
+    this.connection = {connected:false,machineConnected:false,scaleConnected:false,scaleStreamConnected:false,deviceStreamConnected:false,stale:true,error:null};
     this.sockets = new Map(); this.reconnectTimers = new Set(); this.closed = true;
     this.lastPrimaryScaleId = null;
     this.lastScaleTimestamp = null;
@@ -123,29 +123,10 @@ export class DecaidClient {
     }
     return this.scanTask;
   }
-  recoverPreferredScale(error, eligible) {
-    const preferredId = error?.deviceId;
-    if (error?.kind !== 'scaleConnectFailed' || !preferredId ||
-        this.closed || this.scanTask || this.scaleRecoveryBusy || !eligible()) return;
-    const time = Date.parse(error.timestamp);
-    const now = Date.now();
-    if (!Number.isFinite(time) || Math.abs(now-time)>15000 || this.lastScaleError===error.timestamp ||
-        now < (this.nextScaleRecovery || 0)) return;
-    this.lastScaleError = error.timestamp;
-    this.scaleRecoveryBusy = true;
-    // Let the host connect its preferred scale from a fresh foreground scan.
-    // Re-read the preference: it can be changed by the native device picker.
-    return this.get('/settings').then(async settings => {
-      if (this.closed || settings?.preferredScaleId!==preferredId || !eligible()) return;
-      const machine = await this.get('/machine/state');
-      if (this.closed || machine?.state?.state!=='idle' || !eligible()) return;
-      this.nextScaleRecovery = Date.now()+30000;
-      return this.scanDevices();
-    }).catch(() => {}).finally(() => { this.scaleRecoveryBusy = false; });
-  }
   async refreshDevices() {
     const revision=this.devicesRevision, request=++this.devicesRequest;
     const devices=await this.get('/devices');
+    if(!Array.isArray(devices))throw new ApiError('设备列表返回了无法确认的状态',0,null,'apiInvalidResponse');
     // HTTP is a bootstrap/readback only. Any intervening live state or newer
     // read supersedes it, including a disconnect on the independent scale stream.
     if(revision===this.devicesRevision && request===this.devicesRequest){
@@ -349,7 +330,7 @@ export class DecaidClient {
     };
     const emit=()=>{
       this.connection.stale=!this.connection.machineConnected || Date.now()-this.lastMachineAt>5000;
-      this.connection.scaleStale=this.connection.scaleConnected && Date.now()-this.lastScaleAt>5000;
+      this.connection.scaleStale=this.connection.scaleConnected && (!this.connection.scaleStreamConnected || Date.now()-this.lastScaleAt>5000);
       // Consumer/render failures are not malformed JSON and must not prevent
       // the connection callback from receiving the actual transport state.
       let callbackFailed=false;
@@ -388,7 +369,8 @@ export class DecaidClient {
         this.sockets.delete(path);
         if(path==='/machine/snapshot')this.connection.connected=false;
         if(path==='/machine/waterLevels'){this.waterRequest++;this.snapshot.water=null;}
-        if(path==='/scale/snapshot'){this.devicesRevision++;this.connection.scaleConnected=false;this.snapshot.scale=null;this.lastScaleAt=0;}
+        if(path==='/scale/snapshot'){this.devicesRevision++;this.connection.scaleStreamConnected=false;this.snapshot.scale=null;this.lastScaleAt=0;}
+        if(path==='/devices'){this.connection.deviceStreamConnected=false;this.snapshot.deviceConnectionStatus=null;this.snapshot.deviceError=null;}
         emit();
         const timer=setTimeout(()=>{this.reconnectTimers.delete(timer);diagnostic.reconnects++;attach(path,handler);},2000);
         this.reconnectTimers.add(timer);
@@ -396,6 +378,7 @@ export class DecaidClient {
       if(path==='/scale/snapshot'){
         socket.replaceForHandoff=()=>{
           this.sockets.delete(path);
+          this.connection.scaleStreamConnected=false;
           socket.onclose=null;
           try{socket.close();}catch{}
           attach(path,handler);
@@ -431,6 +414,7 @@ export class DecaidClient {
       this.snapshot.machine=s;this.lastMachineAt=Date.now();return true;
     });
     attach('/scale/snapshot',s=>{
+      this.connection.scaleStreamConnected=true;
       if(s.status){this.setScaleStatus(s.status);return true;}
       else {
         if (!this.connection.scaleConnected) return false;
@@ -461,7 +445,14 @@ export class DecaidClient {
       this.refreshRefillSetting();
       return true;
     });
-    attach('/devices',s=>{if(!Array.isArray(s.devices))return false;this.setDevices(s.devices);this.snapshot.scanning=s.scanning;this.snapshot.deviceError=s.connectionStatus?.error ?? null;return true;});
+    attach('/devices',s=>{
+      if(!Array.isArray(s.devices))return false;
+      this.connection.deviceStreamConnected=true;
+      this.setDevices(s.devices);this.snapshot.scanning=s.scanning;
+      this.snapshot.deviceConnectionStatus=object(s.connectionStatus)?clone(s.connectionStatus):null;
+      this.snapshot.deviceError=this.snapshot.deviceConnectionStatus?.error ?? null;
+      return true;
+    });
     this.refreshDevices().then(()=>{if(!this.closed)emit();}).catch(()=>{});
     this.staleTimer=setInterval(()=>{
       this.checkStreamHealth();
@@ -475,6 +466,8 @@ export class DecaidClient {
   }
   close(){
     this.closed=true;
+    this.connection.deviceStreamConnected=false;this.snapshot.deviceConnectionStatus=null;this.snapshot.deviceError=null;
+    this.connection.scaleStreamConnected=false;this.snapshot.scale=null;this.lastScaleAt=0;
     this.waterMachineKey=null;this.waterMachineRead=null;this.waterEpoch++;this.refillRead=null;
     this.snapshot.water=null;this.snapshot.waterMachine=null;
     this.devicesRevision++;this.devicesRequest++;

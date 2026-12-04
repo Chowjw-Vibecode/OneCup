@@ -1,7 +1,7 @@
 import {profileLibraryData} from './profile-library-data.js';
-import {stageLabel} from "./stage-labels.js?v=0.2.45";
-import {guardDismissClick} from './dismiss-guard.js?v=0.2.45';
-import {observeScrollFade} from './scroll-fade.js?v=0.2.45';
+import {stageLabel} from "./stage-labels.js?v=0.2.46";
+import {guardDismissClick} from './dismiss-guard.js?v=0.2.46';
+import {observeScrollFade} from './scroll-fade.js?v=0.2.46';
 
 const numeric = value => value === null || value === undefined || value === '' || typeof value === 'boolean' || !Number.isFinite(Number(value)) ? null : Number(value);
 const format = value => numeric(value) === null ? '—' : String(Math.round(Number(value) * 100) / 100);

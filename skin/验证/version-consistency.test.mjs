@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 
 const skinDir=fileURLToPath(new URL('..',import.meta.url));
 const manifest=JSON.parse(readFileSync(join(skinDir,'manifest.json'),'utf8'));
-const QUERY_VERSION=/\?v=(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)/g;
+const QUERY_VERSION=/[?&]v=(\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?)/g;
 
 function walk(dir,files=[]){
  for(const entry of readdirSync(dir,{withFileTypes:true})){
@@ -20,7 +20,7 @@ function walk(dir,files=[]){
  return files;
 }
 
-test('all skin cache-busting ?v= query strings and SKIN_VERSION match manifest.json',()=>{
+test('all skin cache-busting v= query strings and SKIN_VERSION match manifest.json',()=>{
  assert.match(manifest.version,/^\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?$/);
  const appSource=readFileSync(join(skinDir,'app.js'),'utf8');
  const appVersion=appSource.match(/const\s+SKIN_VERSION\s*=\s*['"]([^'"]+)['"]/);

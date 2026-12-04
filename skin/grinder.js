@@ -38,7 +38,7 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
   const base = rawBase.replace(/\/$/, '').replace(/\/api\/v1$/, '') + '/api/v1';
   let generation = 0, operation = null, cached = null, inflightRead = null;
   let readRevision=0, observer=null, seenDevice=false;
-  let connectionTask=null, selectionTask=null;
+  let connectionTask=null, selectionTask=null, readAllTask=null;
   const listeners = new Set();
   const publish = value => { cached = clone(value); for (const fn of listeners) { try { fn(clone(cached)); } catch {} } return clone(cached); };
   async function request(path, method = 'GET', body, timeoutMs = 75000) {
@@ -52,7 +52,11 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
         }
         return null;
       });
-      if (!response.ok) throw new GrinderError(data?.error || `小方接口返回 ${response.status}`, data?.code || `http_${response.status}`);
+      if (!response.ok) {
+        const conflict=response.status===409&&data?.outcome==='conflict';
+        const error=new GrinderError(data?.connectionError?.message||data?.error||data?.message||(conflict?'Decaid 暂未接受连接请求，请查看设备连接状态':`小方接口返回 ${response.status}`),data?.code||(conflict?'connection_conflict':`http_${response.status}`));
+        error.details=data;error.status=response.status;throw error;
+      }
       if (data?.ok === false) throw new GrinderError(data.error || '小方未完成操作', data.code || 'device_rejected');
       return data;
     } catch (error) {
@@ -201,8 +205,7 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
   }
   function sameDevice(state,id) {if(state.deviceId!==id)throw new GrinderError('磨豆机选择已改变，请重新读取后操作','device_changed');}
   function connect() {
-    // Share one connection attempt across callers. A timeout is uncertain and
-    // must not trigger a second native connection that tears down another link.
+    // Share concurrent explicit clicks; a failed request is never auto-replayed.
     if(connectionTask)return connectionTask;
     if(operation||selectionTask)return Promise.reject(new GrinderError('请等待当前操作完成','busy'));
     connectionTask=connectOnce().finally(()=>{connectionTask=null;});
@@ -213,25 +216,17 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
     if (!current.available) throw new GrinderError('尚未安装「这一杯·小方」插件；仍可正常冲煮', 'not_installed');
     if(current.preferencesReady===false)throw new GrinderError('设备偏好正在读取，请稍后重试','preferences_loading');
     if(current.multiDevice!==true)throw new GrinderError('请先更新磨豆机插件','incompatible_driver');
+    if(!current.deviceId)throw new GrinderError('请先在更换磨豆机中明确选择设备','missing_device');
     if (current.connected) return current;
-    // The native inventory already includes discovered devices. Scan only if
-    // the selected identity is unavailable; never select a substitute.
-    let matches=candidates(await request('/devices')),id=current.deviceId;
-    if(!id||!matches.some(d=>d.available!==false&&d.id===id)){
-      const scanned=await request('/devices/scan?connect=false');
-      matches=candidates(Array.isArray(scanned)?scanned:await request('/devices'));
+    const id=current.deviceId;
+    // Decaid owns connection decisions; discovery remains an explicit UI action.
+    try { await request('/devices/connect', 'PUT', { deviceId:id }); }
+    catch (error) {
+      if (error.status===404 && error.details?.error===`Device not found: ${id}`)
+        error.code='device_discovery_required';
+      throw error;
     }
-    if(!id){
-      const available=matches.filter(d=>d.available!==false);
-      if(!available.length)throw new GrinderError('未发现磨豆机，请通电并关闭其他连接应用','not_found');
-      if(available.length>1)throw new GrinderError('发现多台磨豆机，请选择一台','ambiguous_device');
-      id=available[0].id;await selectDeviceOnce(id);
-    }
-    if(!matches.some(d=>d.id===id&&d.available!==false))throw new GrinderError('选定磨豆机不在线，请开机后重试；不会连接另一台','selected_device_offline');
-    const latest=await getState();sameDevice(latest,id);
-    const result = await request('/devices/connect', 'PUT', { deviceId:id });
     invalidate('checking','device_connected');const state = await getState();sameDevice(state,id);
-    if (!state.connected) throw new GrinderError(result?.error || '磨豆机尚未连接，请稍后重试', 'not_connected');
     return state;
   }
   async function ensureReady(deviceId) {
@@ -297,7 +292,15 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
     try { const receipt=await command('stop',{deviceId}); return await waitForOperation(receipt,token,deviceId); }
     finally { if(token===generation)operation=null; await getState().catch(() => {}); }
   }
-  async function readAll() { if(!cached?.deviceId)await getState();const deviceId=selectedId();return run('reading',async token=>waitForOperation(await command('readAll',{deviceId}),token,deviceId)); }
+  function readAll() {
+    if(readAllTask&&readAllTask.id===cached?.deviceId)return readAllTask.promise;
+    const task={id:cached?.deviceId};
+    task.promise=(async()=>{
+      if(!cached?.deviceId)await getState();const deviceId=task.id=selectedId();
+      return run('reading',async token=>waitForOperation(await command('readAll',{deviceId}),token,deviceId));
+    })().finally(()=>{if(readAllTask===task)readAllTask=null;});
+    readAllTask=task;return task.promise;
+  }
   const recipeStore = '/store/thiscup-crystal-recipes-v3';
   const oldStores = ['/store/thiscup-crystal-recipes', '/store/thiscup-crystal-recipes-v2'];
   const legacyMapPath = '/store/thiscup/crystalRecipes';

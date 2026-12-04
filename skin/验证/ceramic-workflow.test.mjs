@@ -134,10 +134,12 @@ function scaleFixture(){
  const client=Object.assign(new DecaidClient('http://fixture.invalid',{fetch:()=>{throw Error('Unexpected network request')}}),{get(path){const task=deferred();calls.push(['get',path]);reads.push({path,...task});return task.promise;},put(path,payload){const task=deferred();calls.push(['put',path,copy(payload)]);writes.push({path,...task});return task.promise;}});
  client.scanDevices=async()=>{client.setDevices(['scale-a','old-scale'].map(disconnectedScale));return client.snapshot.devices;};
  client.requireIdle=async()=>({state:{state:'idle'}});
+ client.connection.deviceStreamConnected=true;
+ client.request=(method,path,payload,timeout)=>{assert.equal(method,'PUT');assert.equal(timeout,35000);return client.put(path,payload)};
  const context=vm.createContext({document:dom.document,$:dom.get,s:state,client,window:{ceramicUI:{error:(...args)=>errors.push(args)}},
-  render(){renders.push(['app',state.modal]);},renderScalePanel(){renders.push(['scale',state.modal]);},running:()=>false,toast:()=>{},t:key=>key,explainError:error=>error.message,
+  render(){renders.push(['app',state.modal]);},renderDevicesAndAmbient(){renders.push(['devices',state.modal]);},renderScalePanel(){renders.push(['scale',state.modal]);dom.get('scanScales').disabled=!!state.scaleBusy;context.renderScaleNativeStatus();},running:()=>false,toast:()=>{},t:key=>key,explainError:error=>error.message,
   requestAnimationFrame(){},setTimeout(fn,delay){timers.push({fn,delay});return timers.length;}});
- vm.runInContext(['openDialog','closeDialog','openScales','connectScale'].map(appFunction).join('\n'),context);
+ vm.runInContext(['openDialog','closeDialog','scaleIsConnecting','setScalePanelMessage','renderScaleNativeStatus','openScales','scanScales','connectScale','scaleTimer'].map(appFunction).join('\n'),context);
  return {...dom,state,client,context,calls,errors,reads,writes,timers,renders};
 }
 const connectedScale=id=>({id,type:'scale',state:'connected'});
@@ -172,14 +174,15 @@ test('an initial scale-read failure after closing does not reopen an error promp
  assert.equal(f.errors.length,0);assert.equal(f.get('scalePanelMessage').textContent,'');
 });
 
-test('连接前实时列表已移除目标或标记不可用时保留原首选',async()=>{
- for(const latest of [[],[{...disconnectedScale('scale-a'),available:false}]]){
-  const f=scaleFixture();
-  f.client.requireIdle=async()=>{f.client.setDevices(latest);return {state:{state:'idle'}}};
-  f.context.openDialog('scaleDialog');
-  await f.context.connectScale('scale-a',false);
-  assert.equal(f.writes.length,0);
-  assert.match(f.get('scalePanelMessage').textContent,/Scale not found/);
+test('native connecting state or auxiliary ownership prevents another UI connect request',async()=>{
+ for(const [devices,status] of [
+  [[{id:'other-scale',type:'scale',state:'connecting'}],null],
+  [[],{phase:'connectingScale'}],
+  [[{id:'scale-a',type:'scale',state:'connected',connectionRole:'auxiliary'}],null],
+ ]){
+  const f=scaleFixture();f.client.setDevices(devices);f.client.snapshot.deviceConnectionStatus=status;
+  f.context.openDialog('scaleDialog');await f.context.connectScale('scale-a',false);
+  assert.equal(f.writes.length,0);assert.equal(f.errors.length,0);
  }
 });
 test('closing while a scale connect command is pending suppresses follow-up reads and prompts',async()=>{
@@ -187,6 +190,77 @@ test('closing while a scale connect command is pending suppresses follow-up read
  assert.equal(f.writes.length,1);f.context.closeDialog();f.writes[0].resolve({});await pending;
  assert.equal(f.reads.length,0);assert.equal(f.errors.length,0);assert.equal(f.state.scaleBusy,false);
  assert.deepEqual(f.state.devices,[connectedScale('baseline')]);
+});
+
+test('pending native request stays busy across close and reopen, then allows the next explicit action',async()=>{
+ const f=scaleFixture();f.context.openDialog('scaleDialog');const first=f.context.connectScale('scale-a',false);await flush();
+ assert.equal(f.writes.length,1);f.context.closeDialog();assert.equal(f.state.scaleBusy,true);
+ const reopened=f.context.openScales();resolveOpen(f,0,[disconnectedScale('scale-a'),disconnectedScale('old-scale')]);await reopened;
+ assert.equal(f.get('scanScales').disabled,true);
+ await f.context.connectScale('old-scale',false);assert.equal(f.writes.length,1);
+ f.writes[0].resolve({});await first;assert.equal(f.state.scaleBusy,false);assert.equal(f.reads.length,2);
+ assert.equal(f.get('scanScales').disabled,false);
+ const next=f.context.connectScale('old-scale',false);await flush();assert.equal(f.writes.length,2);
+ f.writes[1].resolve({});await flush();f.reads[2].resolve([connectedScale('old-scale')]);await next;
+ assert.equal(f.state.scaleBusy,false);assert.equal(f.errors.length,0);
+});
+
+test('a scan completing after panel reopen unlocks the current panel without another scan',async()=>{
+ const f=scaleFixture(),scan=deferred();let scans=0;f.client.scanDevices=()=>{scans++;return scan.promise;};
+ f.context.openDialog('scaleDialog');const pending=f.context.scanScales();assert.equal(f.state.scaleBusy,true);
+ f.context.closeDialog();const reopened=f.context.openScales();resolveOpen(f,0,[disconnectedScale('scale-a')]);await reopened;
+ assert.equal(f.get('scanScales').disabled,true);scan.resolve([disconnectedScale('scale-a')]);await pending;
+ assert.equal(f.state.scaleBusy,false);assert.equal(f.get('scanScales').disabled,false);assert.equal(scans,1);
+ assert.equal(f.get('scalePanelMessage').textContent,'scanDone');assert.equal(f.writes.length,0);
+});
+
+for(const outcome of ['success','failure'])test(`a scan ${outcome} while hidden replaces loading before the panel is reopened`,async()=>{
+ const f=scaleFixture(),scan=deferred();let scans=0;f.client.scanDevices=()=>{scans++;return scan.promise;};
+ f.context.openDialog('scaleDialog');const pending=f.context.scanScales();f.context.closeDialog();
+ if(outcome==='success')scan.resolve([disconnectedScale('scale-a')]);else scan.reject(Error('scan failed'));
+ await pending;assert.equal(f.state.scaleBusy,false);
+ const reopened=f.context.openScales();resolveOpen(f,0,[disconnectedScale('scale-a')]);await reopened;
+ assert.equal(f.get('scalePanelMessage').textContent,outcome==='success'?'scanDone':'scan failed');
+ assert.equal(f.get('scanScales').disabled,false);assert.equal(scans,1);assert.equal(f.writes.length,0);
+});
+
+for(const outcome of ['success','failure'])for(const timerState of ['pending','failed'])test(`scan ${outcome} cannot replace a newer ${timerState} timer notice`,async()=>{
+ const f=scaleFixture(),scan=deferred();f.client.scanDevices=()=>scan.promise;
+ f.state.connection={scaleConnected:true,scaleStale:false};f.context.openDialog('scaleDialog');
+ const pending=f.context.scanScales(),timer=f.context.scaleTimer('start');
+ if(timerState==='failed'){f.writes[0].reject(Error('same timeout'));await timer;}
+ const message=f.get('scalePanelMessage').textContent;
+ if(outcome==='success')scan.resolve([disconnectedScale('scale-a')]);else scan.reject(Error('same timeout'));
+ await pending;assert.equal(f.state.scaleBusy,false);assert.equal(f.get('scalePanelMessage').textContent,message);
+ assert.equal(f.state.scaleTimerBusy,timerState==='pending');assert.equal(f.writes.length,1);
+ if(timerState==='pending'){f.writes[0].resolve({});await timer;assert.equal(f.get('scalePanelMessage').textContent,'timerCommandSent');}
+});
+
+for(const outcome of ['success','failure'])test(`old scan ${outcome} cannot affect a replacement client`,async()=>{
+ const f=scaleFixture(),scan=deferred();f.client.scanDevices=()=>scan.promise;
+ f.context.openDialog('scaleDialog');const pending=f.context.scanScales();
+ f.context.client={baseUrl:'http://replacement.invalid'};f.state.scaleBusy=true;f.state.devices=[connectedScale('new-scale')];
+ f.context.setScalePanelMessage('new host status');
+ if(outcome==='success')scan.resolve([disconnectedScale('old-scale')]);else scan.reject(Error('old scan failed'));
+ await pending;assert.equal(f.state.scaleBusy,true);assert.deepEqual(f.state.devices,[connectedScale('new-scale')]);
+ assert.equal(f.get('scalePanelMessage').textContent,'new host status');assert.equal(f.writes.length,0);
+});
+
+test('a failed scale request is visible after reopening the same client and releases the current panel',async()=>{
+ const f=scaleFixture();f.context.openDialog('scaleDialog');const pending=f.context.connectScale('scale-a',false);await flush();
+ f.context.closeDialog();const reopened=f.context.openScales();resolveOpen(f,0,[disconnectedScale('scale-a')]);await reopened;
+ f.writes[0].reject(Error('connection request lost'));await pending;
+ assert.equal(f.get('scalePanelMessage').textContent,'connection request lost');assert.equal(f.get('scanScales').disabled,false);
+ assert.equal(f.writes.length,1);assert.equal(f.state.scaleBusy,false);
+});
+
+test('an old client request completion cannot clear a newer client busy flag or status',async()=>{
+ const f=scaleFixture();f.context.openDialog('scaleDialog');const pending=f.context.connectScale('scale-a',false);await flush();
+ const replacement={baseUrl:'http://other-host.invalid',connection:{deviceStreamConnected:true},snapshot:{devices:[connectedScale('new-scale')]}};
+ f.context.client=replacement;f.state.scaleBusy=true;f.state.devices=[connectedScale('new-scale')];f.state.scalePanelSequence++;
+ f.get('scalePanelMessage').textContent='new host status';f.writes[0].resolve({});await pending;
+ assert.equal(f.state.scaleBusy,true);assert.deepEqual(f.state.devices,[connectedScale('new-scale')]);
+ assert.equal(f.get('scalePanelMessage').textContent,'new host status');assert.equal(f.reads.length,0);assert.equal(f.errors.length,0);
 });
 
 test('a scale connect read finishing after a reopen cannot overwrite the new session',async()=>{
@@ -198,11 +272,12 @@ test('a scale connect read finishing after a reopen cannot overwrite the new ses
  assert.deepEqual(f.state.devices,[connectedScale('new-scale')]);assert.deepEqual(f.state.settings,{new:true});assert.equal(f.errors.length,0);
 });
 
-test('closing during the scale connection wait cancels further polling',async()=>{
+test('a native disconnected readback is shown without polling or inventing a connection failure',async()=>{
  const f=scaleFixture();f.context.openDialog('scaleDialog');const pending=f.context.connectScale('scale-a',false);await flush();
- f.writes[0].resolve({});await flush();f.reads[0].resolve([disconnectedScale('scale-a')]);await flush();
- const wait=f.timers.find(timer=>timer.delay===500);assert(wait);f.context.closeDialog();wait.fn();await pending;
- assert.equal(f.reads.length,1);assert.equal(f.errors.length,0);assert.equal(f.state.scaleBusy,false);
+ f.writes[0].resolve({});await flush();f.reads[0].resolve([disconnectedScale('scale-a')]);await pending;
+ assert.equal(f.reads.length,1);assert.equal(f.writes.length,1);assert.equal(f.errors.length,0);assert.equal(f.state.scaleBusy,false);
+ assert.equal(f.timers.some(timer=>timer.delay===500),false);assert.equal(f.get('scalePanelMessage').textContent,'');
+ assert.match(f.get('scaleNativeStatus').textContent,/no primary scale connected/);
 });
 
 test('打开面板时只有另一台秤，或首选秤已被主动断开，均不自动连接',async()=>{
@@ -214,11 +289,135 @@ test('打开面板时只有另一台秤，或首选秤已被主动断开，均�
   await opening;assert.equal(f.writes.length,0);
  }
 });
-test('an active scale panel still auto-connects its only scale and confirms the result',async()=>{
- const f=scaleFixture(),pending=f.context.openScales();resolveOpen(f,0,[disconnectedScale('scale-a')]);await flush();
- assert.deepEqual(f.calls.filter(call=>call[0]==='put'),[['put','/devices/connect',{deviceId:'scale-a'}]]);
- f.writes[0].resolve({});await flush();f.reads[2].resolve([connectedScale('scale-a')]);await pending;
- assert.equal(f.get('scalePanelMessage').textContent,'connected');assert.equal(f.state.scaleBusy,false);assert.equal(f.errors.length,0);
+test('opening the scale panel only reads native state even with one available scale',async()=>{
+ const f=scaleFixture(),pending=f.context.openScales();resolveOpen(f,0,[disconnectedScale('scale-a')]);await pending;
+ assert.equal(f.writes.length,0);assert.deepEqual(f.calls.map(call=>call[0]),['get','get']);
+ assert.match(f.get('scaleNativeStatus').textContent,/no primary scale connected/);assert.equal(f.errors.length,0);
+});
+
+test('native 409 is read back once without an automatic retry or retry popup',async()=>{
+ const f=scaleFixture();f.context.openDialog('scaleDialog');const pending=f.context.connectScale('scale-a',false);await flush();
+ f.writes[0].reject(Object.assign(Error('native conflict'),{status:409}));await flush();
+ f.client.snapshot.deviceConnectionStatus={phase:'connectingScale'};
+ f.reads[0].resolve([{...disconnectedScale('scale-a'),state:'connecting'}]);await pending;
+ assert.equal(f.writes.length,1);assert.equal(f.reads.length,1);assert.equal(f.errors.length,0);
+ assert.match(f.get('scaleNativeStatus').textContent,/Decaid is connecting a scale/);
+ assert.match(f.get('scalePanelMessage').textContent,/did not accept/);
+});
+
+test('native primary success clears only its own UI connection error',async()=>{
+ const f=scaleFixture();f.context.openDialog('scaleDialog');const pending=f.context.connectScale('scale-a',false);await flush();
+ f.writes[0].reject(Error('connection request lost'));await pending;
+ assert.equal(f.get('scalePanelMessage').textContent,'connection request lost');
+ f.client.setDevices([{...connectedScale('different-scale'),name:'Different'}]);f.context.renderScaleNativeStatus();
+ assert.equal(f.get('scalePanelMessage').textContent,'connection request lost');
+ f.client.setDevices([{...connectedScale('scale-a'),name:'Primary'}]);f.context.renderScaleNativeStatus();
+ assert.equal(f.get('scalePanelMessage').textContent,'');
+ f.get('scalePanelMessage').scaleConnectionError={source:f.client.baseUrl,id:'scale-a',text:'old connection error'};
+ f.get('scalePanelMessage').textContent='power setting error';f.context.renderScaleNativeStatus();
+ assert.equal(f.get('scalePanelMessage').textContent,'power setting error');
+});
+
+for(const status of [500,409])test(`failed primary disconnect keeps its error while the same scale remains connected (${status})`,async()=>{
+ const f=scaleFixture();f.client.setDevices([connectedScale('scale-a')]);f.context.openDialog('scaleDialog');
+ const pending=f.context.connectScale('scale-a',true);await flush();
+ f.writes[0].reject(Object.assign(Error('disconnect failed'),{status}));await flush();
+ if(status===409)f.reads[0].resolve([connectedScale('scale-a')]);await pending;
+ assert.match(f.get('scalePanelMessage').textContent,status===409?/did not accept/:/disconnect failed/);
+ f.context.renderScaleNativeStatus();assert.notEqual(f.get('scalePanelMessage').textContent,'');
+ f.client.setDevices([disconnectedScale('scale-a')]);f.context.renderScaleNativeStatus();
+ assert.equal(f.get('scalePanelMessage').textContent,'');
+ assert.equal(f.writes.length,1);assert.equal(f.state.scaleBusy,false);
+});
+
+for(const status of [500,409])test(`reopening preserves an unresolved disconnect error until native disconnect (${status})`,async()=>{
+ const f=scaleFixture();f.client.setDevices([connectedScale('scale-a')]);f.context.openDialog('scaleDialog');
+ const pending=f.context.connectScale('scale-a',true);await flush();
+ f.writes[0].reject(Object.assign(Error('disconnect failed'),{status}));await flush();
+ if(status===409)f.reads[0].resolve([connectedScale('scale-a')]);await pending;
+ const failure=f.get('scalePanelMessage').textContent,notice=f.get('scalePanelMessage').scaleConnectionError;
+ f.context.closeDialog();const readIndex=f.reads.length,reopened=f.context.openScales();
+ assert.equal(f.get('scalePanelMessage').textContent,failure);
+ assert.equal(f.get('scalePanelMessage').scaleConnectionError,notice);
+ resolveOpen(f,readIndex,[connectedScale('scale-a')]);await reopened;
+ assert.equal(f.get('scalePanelMessage').textContent,failure);assert.equal(f.writes.length,1);
+ f.client.connection.deviceStreamConnected=false;f.client.setDevices([disconnectedScale('scale-a')]);f.context.renderScaleNativeStatus();
+ assert.equal(f.get('scalePanelMessage').textContent,failure,'Unconfirmed stream cannot clear the error');
+ f.client.connection.deviceStreamConnected=true;f.context.renderScaleNativeStatus();
+ assert.equal(f.get('scalePanelMessage').textContent,'');assert.equal(f.get('scalePanelMessage').scaleConnectionError,undefined);
+});
+
+for(const otherNotice of [false,true])test(`reopening on another service drops only the former connection notice (${otherNotice})`,async()=>{
+ const f=scaleFixture();f.context.openDialog('scaleDialog');
+ f.get('scalePanelMessage').scaleConnectionError={source:'http://old-service.invalid',id:'scale-a',disconnect:true,text:'old failure'};
+ f.get('scalePanelMessage').textContent=otherNotice?'current setting failure':'old failure';
+ const pending=f.context.openScales();resolveOpen(f,0,[connectedScale('scale-a')]);await pending;
+ assert.equal(f.get('scalePanelMessage').textContent,otherNotice?'current setting failure':'');
+ assert.equal(f.get('scalePanelMessage').scaleConnectionError,undefined);assert.equal(f.writes.length,0);
+});
+
+for(const operation of ['timer','scan','read','power','conflict-read'])test(`a ${operation} error with identical text is not cleared as an old disconnect error`,async()=>{
+ const f=scaleFixture();f.client.setDevices([connectedScale('scale-a')]);f.state.connection={scaleConnected:true,scaleStale:false};f.context.openDialog('scaleDialog');
+ const failure=operation==='power'?'scalePowerUnconfirmed':operation==='conflict-read'?'Decaid did not accept this request. Check the current device status.':'same timeout';
+ const pending=f.context.connectScale('scale-a',true);await flush();
+ f.writes[0].reject(Error(failure));await pending;
+ assert(f.get('scalePanelMessage').scaleConnectionError);
+ if(operation==='timer'){
+  const next=f.context.scaleTimer('start');f.writes[1].reject(Error(failure));await next;
+ }else if(operation==='scan'){
+  f.client.scanDevices=async()=>{throw Error(failure)};await f.context.scanScales();
+ }else if(operation==='read'){
+  const next=f.context.openScales();f.reads[0].reject(Error(failure));f.reads[1].resolve({});await next;
+ }else if(operation==='power'){
+  vm.runInContext(appFunction('saveScalePower').split('\nsetupExtraPanels();')[0],f.context);
+  Object.assign(f.state,{baseUrl:f.client.baseUrl,connectSequence:1});f.get('scalePowerMode').value='displayOff';
+  f.client.post=async()=>{throw Object.assign(Error('settings failed'),{status:500})};await f.context.saveScalePower();
+ }else{
+  const next=f.context.connectScale('scale-a',true);await flush();
+  f.writes[1].reject(Object.assign(Error('conflict'),{status:409}));await flush();
+  f.reads[0].reject(Error(failure));await next;
+ }
+ assert.equal(f.get('scalePanelMessage').textContent,failure);
+ assert.equal(f.get('scalePanelMessage').scaleConnectionError,undefined);
+ f.client.setDevices([disconnectedScale('scale-a')]);f.context.renderScaleNativeStatus();
+ assert.equal(f.get('scalePanelMessage').textContent,failure);
+ assert.equal(f.writes.length,operation==='timer'||operation==='conflict-read'?2:1);
+});
+
+for(const outcome of ['success','failure'])test(`old scale timer ${outcome} cannot change the new client after a real reconnect`,async()=>{
+ const f=scaleFixture();f.state.connection={scaleConnected:true,scaleStale:false};f.context.openDialog('scaleDialog');
+ Object.assign(f.state,{baseUrl:f.client.baseUrl,connectSequence:0,historySequence:0});
+ const first=f.context.scaleTimer('start');assert.equal(f.state.scaleTimerBusy,true);
+ Object.assign(f.context,{URL,displayManager:null,dirty:()=>false,hotWaterDirty:()=>false,status(){},
+  createDisplayManager:()=>({state:{},refresh(){}}),
+  DecaidClient:class {constructor(baseUrl){this.baseUrl=baseUrl;this.grinder={subscribe:()=>()=>{},observe:()=>()=>{}};}
+   subscribe(){}async loadContext(){throw Error('fixture context unavailable');}
+   put(path){const task=deferred();f.writes.push({path,...task});return task.promise;}
+  }});
+ vm.runInContext(appFunction('connect'),f.context);
+ await f.context.connect('http://replacement.invalid');
+ assert.notEqual(f.context.client,f.client);assert.equal(f.state.scaleTimerBusy,false);
+ f.state.connection={scaleConnected:true,scaleStale:false};
+ const second=f.context.scaleTimer('stop');assert.equal(f.writes.length,2);assert.equal(f.state.scaleTimerBusy,true);
+ f.get('scalePanelMessage').textContent='new timer request';
+ if(outcome==='success')f.writes[0].resolve({});else f.writes[0].reject(Error('old timer failure'));
+ await first;assert.equal(f.state.scaleTimerBusy,true);assert.equal(f.get('scalePanelMessage').textContent,'new timer request');
+ f.writes[1].resolve({});await second;
+ assert.equal(f.state.scaleTimerBusy,false);assert.equal(f.get('scalePanelMessage').textContent,'timerCommandSent');
+ assert.deepEqual(f.writes.map(w=>w.path),['/scale/timer/start','/scale/timer/stop']);
+});
+
+test('a timer completion on the same client replaces the hidden loading message before reopening',async()=>{
+ const f=scaleFixture();f.state.connection={scaleConnected:true,scaleStale:false};f.context.openDialog('scaleDialog');
+ const pending=f.context.scaleTimer('start');f.context.closeDialog();f.writes[0].resolve({});await pending;
+ assert.equal(f.get('scalePanelMessage').textContent,'timerCommandSent');assert.equal(f.state.scaleTimerBusy,false);
+});
+
+test('unknown native device stream disables connect and shows syncing rather than cached success',async()=>{
+ const f=scaleFixture();f.client.setDevices([{...connectedScale('scale-a'),name:'Cached'}]);f.client.connection.deviceStreamConnected=false;
+ f.context.openDialog('scaleDialog');await f.context.connectScale('scale-a',false);
+ assert.equal(f.writes.length,0);assert.match(f.get('scaleNativeStatus').textContent,/Syncing Decaid/);
+ assert.doesNotMatch(f.get('scaleNativeStatus').textContent,/Cached/);
 });
 
 test('steam two-press setting reads native state and saves only its own key',async()=>{

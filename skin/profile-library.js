@@ -1,7 +1,7 @@
 import {profileLibraryData} from './profile-library-data.js';
 import {selectedProfileContext,profileExecutionKey} from './client.js';
 import {stageLabel} from './stage-labels.js';
-import {observeScrollFade,updateScrollFade} from './scroll-fade.js?v=0.2.45';
+import {observeScrollFade,updateScrollFade} from './scroll-fade.js?v=0.2.46';
 
 const number = v => v !== null && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v)) ? Number(v) : null;
 const format = v => number(v) === null ? '—' : String(Math.round(Number(v) * 100) / 100);

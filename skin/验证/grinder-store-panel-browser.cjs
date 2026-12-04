@@ -26,7 +26,7 @@ const root=path.resolve(__dirname,'..'),origin='http://onecup.test';
         raw:{deviceId:'fixture-A',deviceName:'A',connected:true,state:'idle',busy:false,multiDevice:true,
           preferencesReady:true,initialized:true,workflowReady:true,parametersConfirmed:false,configSource:'saved',
           config,values:{servoAngle:111,motorRpm:0,feedRpm:0,bootSign:0,targetAngle:0}},
-        writes:[],store:new Map(),oldFailed:true,allFailed:false
+        writes:[],store:new Map(),oldFailed:true,allFailed:false,native:{devices:[]}
       };
       const client=createGrinderClient({baseUrl:location.origin,fetchImpl:async(url,options)=>{
         const {pathname}=new URL(url);
@@ -45,7 +45,7 @@ const root=path.resolve(__dirname,'..'),origin='http://onecup.test';
       }});
       fixture.mount=(overrides={},observationOnly=true)=>{
         fixture.panel?.close();Object.assign(client,overrides);
-        fixture.panel=mountGrinderUI(document.querySelector('#host'),{client:{grinder:client},getWorkflow:()=>({profile:{title:'fixture profile'}}),getProfileIdentity:()=>'fixture-profile',observationOnly});
+        fixture.panel=mountGrinderUI(document.querySelector('#host'),{client:{grinder:client,snapshot:fixture.native},getWorkflow:()=>({profile:{title:'fixture profile'}}),getProfileIdentity:()=>'fixture-profile',observationOnly});
       };
       fixture.update=async(patch)=>{Object.assign(fixture.raw,patch);await client.getState();};
       window.lab=fixture;fixture.mount();
@@ -100,14 +100,25 @@ const root=path.resolve(__dirname,'..'),origin='http://onecup.test';
     await click('recipes');await page.waitForFunction(()=>Boolean(lab.rejectList));
     await page.evaluate(async()=>{await lab.update({deviceId:'fixture-C',deviceName:'C'});lab.rejectList(Error('late B failure'));});
     assert.equal(await page.locator('.gp-recipe-view').count(),0);
-    // The initial ambiguous-device fallback also has a nested inventory request.
+    // Opening a disconnected panel only reads. The existing Connect button is explicit.
     await page.evaluate(async()=>{
       await lab.update({connected:false});
-      lab.mount({connect:async()=>{throw Object.assign(Error('ambiguous'),{code:'ambiguous_device'})},listDevices:async()=>{throw Error('设备列表读取失败')}},false);
+      lab.connectCalls=0;
+      lab.mount({connect:async()=>{lab.connectCalls++;throw Object.assign(Error('native conflict'),{code:'connection_conflict'})}},false);
     });
+    await page.waitForFunction(()=>document.querySelector('.gp-dialog')&&document.querySelector('.gp-state'));
+    assert.equal(await page.evaluate(()=>lab.connectCalls),0);
+    assert.equal(await page.locator('.gp-error-modal').count(),0);
+    await click('connect');
     await page.locator('.gp-error-modal').waitFor();
-    assert.match(await page.locator('.gp-error-modal').innerText(),/设备列表读取失败/);
+    assert.match(await page.locator('.gp-error-modal').innerText(),/Decaid.*连接/);assert.equal(await page.evaluate(()=>lab.connectCalls),1);
     assert.deepEqual(await page.evaluate(()=>lab.writes),writes);
-    assert.deepEqual(errors,[]);console.log('PASS: saved and confirmed settings, unread sources, list states, explicit save/readback, device switches and nested inventory failure');
+    await page.evaluate(()=>{
+      lab.native.devices=[{id:lab.raw.deviceId,type:'grinder',state:'connecting'}];
+      lab.mount({getRecipe:async()=>null,connect:async()=>{throw Error('Unexpected duplicate connection');}},false);
+    });
+    await page.waitForFunction(()=>document.querySelector('.gp-state')?.textContent.includes('正在连接'),{},{timeout:2000});
+    assert.equal(await page.locator('.gp-error-modal').count(),0);assert.deepEqual(await page.evaluate(()=>lab.writes),writes);
+    assert.deepEqual(errors,[]);console.log('PASS: saved and confirmed settings, unread sources, explicit save/readback, device switches, read-only panel open and native connection status');
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

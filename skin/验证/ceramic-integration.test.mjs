@@ -180,6 +180,7 @@ test('Repeat this cup restores the shot recipe without starting or replacing unr
 });
 
 function appFixture(names){
+ if(names.includes('renderDevicesAndAmbient'))names=[...names,'scaleIsConnecting','renderScaleNativeStatus'];
  const d=dom(),calls=[],timers=[];
  const s={modal:null,language:'en',workflow:{profile:{title:'Recipe'},hotWaterData:{targetTemperature:80,volume:100}},draft:{profile:{title:'Recipe'},hotWaterData:{targetTemperature:80,volume:100}},settings:{},connection:{scaleConnected:false},snapshot:{machine:{state:{state:'idle'}}},busy:false};
  const context=vm.createContext({cupReporter:null,document:d.document,$:d.get,s,window:{},clone:copy,t:key=>key,fmt:v=>String(v),num:v=>typeof v==='number'?v:null,explainError:error=>error.message,

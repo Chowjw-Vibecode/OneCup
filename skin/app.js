@@ -1,22 +1,22 @@
-import {registerWaterStatus,updateWaterStatus} from "./water-status.js?v=0.2.45";
-import {mountProfileLibrary,libraryHistoryIdentity} from "./profile-library.js?v=0.2.45";
+import {registerWaterStatus,updateWaterStatus} from "./water-status.js?v=0.2.46";
+import {mountProfileLibrary,libraryHistoryIdentity} from "./profile-library.js?v=0.2.46";
 import {isPreparation,isProfileSample,shotMeasurements,collapseProgress} from "./brew-timeline.js";
-import {stageLabel} from "./stage-labels.js?v=0.2.45";
-import {pendingInventoryIds,pendingInventoryCursor,rememberInventoryAttempt,rememberInventoryShot,forgetInventoryShot} from "./inventory-pending.js?v=0.2.45";
-import {consumeSavedShot} from "./shot-inventory.js?v=0.2.45";
-import {telemetryPath} from "./chart-path.js?v=0.2.45";
-import {setGroupHeadHint} from "./ghc-icons.js?v=0.2.45";
-import {mountProfileIntro} from "./profile-intro.js?v=0.2.45";
-import {mountOnlineProfiles} from "./online-profiles.js?v=0.2.45";
-import {mountCeramic} from "./ceramic-ui.js?v=0.2.45";
-import {paintGauge,gaugeSpec} from "./instruments.js?v=0.2.45";
-import { DecaidClient, selectedProfileContext, profileExecutionKey, resolveProfileIdentity, rebaseWorkflowDraft } from "./client.js?v=0.2.45";
-import { createDisplayManager, DEFAULT_DISPLAY_PREFERENCES } from "./display.js?v=0.2.45";
-import {copyPairingPublicKey,preparePairedInstall,readPairedReceipt} from "./update-pairing.js?v=0.2.45";
-import { createSkinUpdater } from "./update.js?v=0.2.45";
-import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.45';
-import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.45";
-import { observeScrollFade, updateScrollFade } from "./scroll-fade.js?v=0.2.45";
+import {stageLabel} from "./stage-labels.js?v=0.2.46";
+import {pendingInventoryIds,pendingInventoryCursor,rememberInventoryAttempt,rememberInventoryShot,forgetInventoryShot} from "./inventory-pending.js?v=0.2.46";
+import {consumeSavedShot} from "./shot-inventory.js?v=0.2.46";
+import {telemetryPath} from "./chart-path.js?v=0.2.46";
+import {setGroupHeadHint} from "./ghc-icons.js?v=0.2.46";
+import {mountProfileIntro} from "./profile-intro.js?v=0.2.46";
+import {mountOnlineProfiles} from "./online-profiles.js?v=0.2.46";
+import {mountCeramic} from "./ceramic-ui.js?v=0.2.46";
+import {paintGauge,gaugeSpec} from "./instruments.js?v=0.2.46";
+import { DecaidClient, selectedProfileContext, profileExecutionKey, resolveProfileIdentity, rebaseWorkflowDraft } from "./client.js?v=0.2.46";
+import { createDisplayManager, DEFAULT_DISPLAY_PREFERENCES } from "./display.js?v=0.2.46";
+import {copyPairingPublicKey,preparePairedInstall,readPairedReceipt} from "./update-pairing.js?v=0.2.46";
+import { createSkinUpdater } from "./update.js?v=0.2.46";
+import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.46';
+import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.46";
+import { observeScrollFade, updateScrollFade } from "./scroll-fade.js?v=0.2.46";
 
 const $ = (id) => document.getElementById(id);
 const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
@@ -69,7 +69,7 @@ let cupPersistenceWarningAt=0;
 let skinUpdater;
 registerWaterStatus();
 
-const SKIN_VERSION = "0.2.45";
+const SKIN_VERSION = "0.2.46";
 const s = {
   language: store.get("language", "zh"),
   theme: store.get("theme", "light"),
@@ -1236,16 +1236,6 @@ function onSnapshot(snapshot) {
   const scaleForPoint = alignedScale(snapshot.scale, incomingTime);
   s.snapshot = { ...s.snapshot, ...snapshot };
   displayManager?.machineChanged();
-  if (snapshot.deviceError?.kind === "scaleConnectFailed") {
-    const owner = client;
-    const id = snapshot.deviceError.deviceId;
-    // Only the tablet controlling this machine initiates background recovery.
-    owner.recoverPreferredScale(snapshot.deviceError, () =>
-      owner === client && canReturnToDashboard() && window.__DECENT_HOST__?.platform === "android" &&
-      document.visibilityState !== "hidden" && connected() && machineState() === "idle" &&
-      !running() && !s.awaiting && !s.scaleBusy && !owner.connection.scaleConnected &&
-      owner.manuallyDisconnectedScale !== id);
-  }
   if (Array.isArray(snapshot.devices)) {
     const grinders = snapshot.devices.filter((device) => device.type === "grinder");
     const signature = JSON.stringify(grinders
@@ -1532,6 +1522,8 @@ async function connect(base) {
   window.thisCupGrinderPanel?.closeProtection();
   s.grinderObserverStop?.();
   client?.close();
+  s.scaleBusy = false;
+  s.scaleTimerBusy = false;
   runTelemetryMetadata=null;runTelemetryBean=null;runTelemetryIdentity=null;runTelemetryShotId=null;telemetryFinishedMarker=null;
   s.historySequence++;
   s.runGeneration = (s.runGeneration ?? 0) + 1;
@@ -3164,6 +3156,8 @@ Object.assign(strings.zh, {
   timerReset: "计时归零",
   timerCommandSent: "计时指令已发送",
   timerReading: "秤计时",
+  scaleDataInterrupted: "秤已连接，称重数据中断",
+  deviceStatusSyncing: "正在同步 Decaid 设备状态",
   scaleStale: "秤读数已过期",
   needsWater: "给水箱加点水",
   waterHint: "补水后，机器会自行恢复。",
@@ -3250,6 +3244,8 @@ Object.assign(strings.en, {
   timerReset: "Reset timer",
   timerCommandSent: "Timer command sent",
   timerReading: "Scale timer",
+  scaleDataInterrupted: "Scale connected; weighing data interrupted",
+  deviceStatusSyncing: "Syncing Decaid device status",
   scaleStale: "Scale readings are stale",
   needsWater: "Time to refill the tank",
   waterHint: "The machine will resume when water is available.",
@@ -3273,7 +3269,7 @@ function setupExtraPanels() {
   scale.hidden = true;
   scale.setAttribute("role", "dialog");
   scale.setAttribute("aria-modal", "true");
-  scale.innerHTML = `<section class="dialog scale-dialog"><header class="dialog-header"><h2 id="scaleDialogTitle">${t("scaleDialog")}</h2><button id="scanScales" class="text-button">${t("scan")}</button><onecup-water></onecup-water><button id="closeScale" class="close-button" aria-label="${t("back")}">×</button></header><div class="dialog-content"><div id="scaleList" class="scale-list"></div><div class="scale-controls"><strong id="scalePanelWeight">— g</strong><span id="scalePanelTimer" hidden></span><button id="scalePanelTare" class="button secondary">${t("tare")}</button></div><div id="scaleTimerControls" class="scale-controls"><button data-timer="start" class="button secondary">${t("timerStart")}</button><button data-timer="stop" class="button secondary">${t("timerStop")}</button><button data-timer="reset" class="button secondary">${t("timerReset")}</button></div><div class="scale-mode"><label for="scalePowerMode">${t("scalePower")}</label><select id="scalePowerMode"><option value="displayOff">${t("displayOff")}</option><option value="disconnect">${t("disconnectMode")}</option><option value="disabled">${t("disabledMode")}</option></select></div><p id="scalePowerHint" class="scale-power-hint"></p><p id="scalePanelMessage" class="error-text" role="status"></p></div><footer class="dialog-footer"><button id="scaleBack" class="button secondary">${t("back")}</button></footer></section>`;
+  scale.innerHTML = `<section class="dialog scale-dialog"><header class="dialog-header"><h2 id="scaleDialogTitle">${t("scaleDialog")}</h2><button id="scanScales" class="text-button">${t("scan")}</button><onecup-water></onecup-water><button id="closeScale" class="close-button" aria-label="${t("back")}">×</button></header><div class="dialog-content"><p id="scaleNativeStatus" role="status"></p><p id="scalePanelMessage" class="error-text" role="status"></p><div id="scaleList" class="scale-list"></div><div class="scale-controls"><strong id="scalePanelWeight">— g</strong><span id="scalePanelTimer" hidden></span><button id="scalePanelTare" class="button secondary">${t("tare")}</button></div><div id="scaleTimerControls" class="scale-controls"><button data-timer="start" class="button secondary">${t("timerStart")}</button><button data-timer="stop" class="button secondary">${t("timerStop")}</button><button data-timer="reset" class="button secondary">${t("timerReset")}</button></div><div class="scale-mode"><label for="scalePowerMode">${t("scalePower")}</label><select id="scalePowerMode"><option value="displayOff">${t("displayOff")}</option><option value="disconnect">${t("disconnectMode")}</option><option value="disabled">${t("disabledMode")}</option></select></div><p id="scalePowerHint" class="scale-power-hint"></p></div><footer class="dialog-footer"><button id="scaleBack" class="button secondary">${t("back")}</button></footer></section>`;
   document.body.append(scale);
   $("closeScale").onclick = $("scaleBack").onclick = closeDialog;
   $("scanScales").onclick = scanScales;
@@ -3344,14 +3340,15 @@ function renderDevicesAndAmbient() {
   if (!scaleButton) return;
   scaleButton.classList.toggle(
     "connected",
-    s.connection.scaleConnected && !s.connection.scaleStale,
+    s.connection.scaleConnected && !s.connection.scaleStale && s.connection.deviceStreamConnected !== false,
   );
-  scaleButton.title = s.connection.scaleStale
-    ? t("scaleStale")
+  const scaleReadLabel = t(s.connection.scaleConnected && s.connection.scaleStreamConnected === false ? "scaleDataInterrupted" : "scaleStale");
+  scaleButton.title = s.connection.deviceStreamConnected === false ? t("deviceStatusSyncing") : s.connection.scaleStale
+    ? scaleReadLabel
     : t(s.connection.scaleConnected ? "scaleReady" : "scaleOffline");
   if (s.connection.scaleStale) {
-    $("weightTitle").textContent = t("scaleStale");
-    $("weightNote").textContent = t("scaleStale");
+    $("weightTitle").textContent = scaleReadLabel;
+    $("weightNote").textContent = scaleReadLabel;
   } else $("weightTitle").textContent = s.mode === "running" ? (s.language === "zh" ? "当前出液" : "Cup weight") : t("liveWeight");
   if (!s.connection.scaleConnected && machineState() === "idle" && !s.awaiting && s.mode !== "finished") {
     const blocked = !!s.settings?.blockOnNoScale;
@@ -3361,7 +3358,7 @@ function renderDevicesAndAmbient() {
     setGroupHeadHint(detail, physical ? t("physicalStart") + "\n" + message : message, physical ? "brew" : null);
   }
   if ($("scalePanelWeight")) {
-    $("scalePanelWeight").textContent = s.connection.scaleStale ? t("scaleStale") : `${fmt(s.snapshot.scale?.weight)} g`;
+    $("scalePanelWeight").textContent = s.connection.scaleStale ? scaleReadLabel : `${fmt(s.snapshot.scale?.weight)} g`;
     $("scalePanelTare").disabled =
       !s.connection.scaleConnected || running() || s.connection.scaleStale;
     document
@@ -3369,15 +3366,17 @@ function renderDevicesAndAmbient() {
       .forEach(
         (b) =>
           (b.disabled =
-            !s.connection.scaleConnected || running() || !!s.scaleTimerBusy),
+            !s.connection.scaleConnected || s.connection.scaleStale || running() || !!s.scaleTimerBusy),
       );
     renderScaleTimer();
   }
   if (Array.isArray(s.snapshot.devices)) {
-    const changed = JSON.stringify(s.devices) !== JSON.stringify(s.snapshot.devices);
+    const changed = JSON.stringify(s.devices) !== JSON.stringify(s.snapshot.devices) ||
+      $("scaleList").dataset.deviceStreamConnected !== String(client?.connection?.deviceStreamConnected);
     s.devices = s.snapshot.devices;
     if (changed && s.modal === "scaleDialog") renderScaleList();
   }
+  renderScaleNativeStatus();
   const ambient = $("ambientScreen");
   if (!ambient) return;
   const state = machineState(),
@@ -3499,12 +3498,54 @@ function scheduleAmbientRotation() {
     scheduleAmbientRotation();
   }, (s.displaySettings?.preferences?.rotationMinutes ?? 20) * 60 * 1000);
 }
+function scaleIsConnecting(owner = client) {
+  return owner?.snapshot?.deviceConnectionStatus?.phase === "connectingScale" ||
+    (owner?.snapshot?.devices ?? []).some(d => d.type === "scale" && d.state === "connecting");
+}
+function setScalePanelMessage(text, connectionError = null) {
+  const message = $("scalePanelMessage");
+  message.textContent = text;
+  if (connectionError) message.scaleConnectionError = {...connectionError, text};
+  else delete message.scaleConnectionError;
+  message.scaleMessageRevision = (message.scaleMessageRevision ?? 0) + 1;
+  return message.scaleMessageRevision;
+}
+function renderScaleNativeStatus() {
+  const node = $("scaleNativeStatus");
+  if (!node) return;
+  const status = client?.snapshot?.deviceConnectionStatus, scales = (client?.snapshot?.devices ?? s.devices ?? []).filter(d => d.type === "scale");
+  const primary = scales.find(d => d.state === "connected" && d.connectionRole !== "auxiliary");
+  const auxiliary = scales.filter(d => d.state === "connected" && d.connectionRole === "auxiliary");
+  const text = (zh, en) => s.language === "zh" ? zh : en;
+  const syncing = client?.connection?.deviceStreamConnected === false;
+  const parts = [syncing ? text("正在同步 Decaid 设备状态", "Syncing Decaid device status") : primary ? text("主秤 · ", "Primary scale · ") + primary.name : text("Decaid 未连接主秤", "Decaid has no primary scale connected")];
+  if (!syncing && auxiliary.length) parts.push(text("辅助秤 · ", "Auxiliary scale · ") + auxiliary.map(d => d.name).join(", "));
+  if (!syncing && scaleIsConnecting()) parts.push(text("Decaid 正在连接蓝牙秤", "Decaid is connecting a scale") + (scales.some(d => d.state === "connecting") ? " · " + scales.filter(d => d.state === "connecting").map(d => d.name).join(", ") : ""));
+  else if (!syncing && status?.pendingAmbiguity === "scalePicker") parts.push(text("请选择要使用的蓝牙秤 · ", "Choose the scale to use · ") + (status.foundScales ?? []).map(d => d.name).join(", "));
+  else if (!syncing && status?.error?.kind === "scaleConnectFailed" && status.error.deviceId !== primary?.id)
+    parts.push(text("Decaid 连接失败 · ", "Decaid connection failed · ") + (status.error.deviceName ?? "") + ": " + (status.error.message ?? ""));
+  node.textContent = parts.join(" · ");
+  const message = $("scalePanelMessage"), notice = message?.scaleConnectionError;
+  const recovered = notice?.disconnect
+    ? scales.some(d => d.id === notice.id && d.state === "disconnected")
+    : notice?.id === primary?.id;
+  if (!syncing && notice && recovered && notice.source === client?.baseUrl && message.textContent === notice.text) {
+    setScalePanelMessage("");
+  }
+  document.querySelectorAll("#scaleList [data-scale-connect]").forEach(button => {
+    button.disabled = running() || Boolean(s.scaleBusy) || syncing || scaleIsConnecting() || button.dataset.scaleRole === "auxiliary";
+  });
+}
 async function openScales() {
   const sequence = s.scalePanelSequence = (s.scalePanelSequence ?? 0) + 1;
   const scaleClient = client;
   const settingsRevision = s.scaleSettingsRevision ?? 0;
   const active = () => s.modal === "scaleDialog" && s.scalePanelSequence === sequence && client === scaleClient;
   openDialog("scaleDialog");
+  const message = $("scalePanelMessage");
+  const notice = message.scaleConnectionError;
+  if (notice && notice.source !== scaleClient.baseUrl)
+    setScalePanelMessage(message.textContent === notice.text ? "" : message.textContent);
   renderScalePanel();
   try {
     const [, settings] = await Promise.all([
@@ -3516,17 +3557,9 @@ async function openScales() {
     s.devices = devices;
     if ((s.scaleSettingsRevision ?? 0) === settingsRevision) s.settings = settings;
     renderScalePanel();
-    const scales=devices.filter(d=>d.type==='scale');
-    const only = scales.length === 1 ? scales[0] : null;
-    if (only?.available === true && !["connected","connecting"].includes(only.state) &&
-        scaleClient.manuallyDisconnectedScale !== only.id && settings &&
-        (!settings.preferredScaleId || settings.preferredScaleId === only.id)) {
-      await connectScale(only.id, false);
-    }
   } catch (error) {
     if (!active() || (s.scaleSettingsRevision ?? 0) !== settingsRevision) return;
-    $("scalePanelMessage").textContent = explainError(error);
-    window.ceramicUI?.error(new Error(explainError(error)),openScales);
+    setScalePanelMessage(explainError(error));
   }
 }
 function renderScalePanel() {
@@ -3565,6 +3598,7 @@ function renderScalePanel() {
 }
 function renderScaleList() {
   const list = $("scaleList");
+  list.dataset.deviceStreamConnected = String(client?.connection?.deviceStreamConnected);
   const focused = list.contains(document.activeElement);
   const focusedId = document.activeElement?.dataset?.scaleConnect;
   const scales = s.devices.filter((d) => d.type === "scale");
@@ -3572,7 +3606,7 @@ function renderScaleList() {
     ? scales
         .map(
           (d) =>
-            `<div class="scale-item"><div><strong>${escapeHTML(d.name)}</strong><small>${t(d.state === "connected" ? "scaleReady" : d.state === "connecting" ? "connectingDevice" : d.available ? "available" : "deviceDisconnected")}</small></div><button class="button secondary" data-scale-connect="${escapeHTML(d.id)}" data-connected="${d.state === "connected"}" ${running() || s.scaleBusy || d.state === "connecting" ? "disabled" : ""}>${t(d.state === "connected" ? "disconnect" : "connect")}</button></div>`,
+            `<div class="scale-item"><div><strong>${escapeHTML(d.name)}</strong><small>${client?.connection?.deviceStreamConnected === false ? t("deviceStatusSyncing") : d.connectionRole === "auxiliary" ? (s.language === "zh" ? "辅助秤 · 在 Decaid 中管理" : "Auxiliary scale · manage in Decaid") : d.state === "connected" ? (s.language === "zh" ? "主秤 · " : "Primary scale · ") + t("scaleReady") : t(d.state === "connecting" ? "connectingDevice" : d.available ? "available" : "deviceDisconnected")}</small></div><button class="button secondary" data-scale-connect="${escapeHTML(d.id)}" data-connected="${d.state === "connected"}" data-scale-role="${escapeHTML(d.connectionRole ?? "primary")}" ${running() || s.scaleBusy || client?.connection?.deviceStreamConnected === false || scaleIsConnecting() || d.connectionRole === "auxiliary" ? "disabled" : ""}>${t(d.state === "connected" ? "disconnect" : "connect")}</button></div>`,
         )
         .join("")
     : `<div class="empty-message">${t("noScale")}</div>`;
@@ -3585,91 +3619,53 @@ function renderScaleList() {
 async function scanScales() {
   if (s.scaleBusy || running()) return;
   const owner = client;
-  const sequence = s.scalePanelSequence;
-  const visible = () => owner === client && sequence === s.scalePanelSequence && s.modal === "scaleDialog";
   s.scaleBusy = true;
   $("scanScales").disabled = true;
-  $("scalePanelMessage").textContent = t("loading");
+  const messageRevision = setScalePanelMessage(t("loading"));
+  // Reopening keeps this operation; a newer notice takes ownership from it.
+  const ownsMessage = () => owner === client && $("scalePanelMessage").scaleMessageRevision === messageRevision;
   try {
     const devices = await owner.scanDevices();
-    if (!visible()) return;
+    if (owner !== client) return;
     s.devices = devices;
-    $("scalePanelMessage").textContent = t("scanDone");
+    if (ownsMessage()) setScalePanelMessage(t("scanDone"));
   } catch (error) {
-    if (visible()) $("scalePanelMessage").textContent = explainError(error);
+    if (ownsMessage()) setScalePanelMessage(explainError(error));
   } finally {
-    s.scaleBusy = false;
-    $("scanScales").disabled = false;
-    renderScalePanel();
+    if (owner === client) {
+      s.scaleBusy = false;
+      if (s.modal === "scaleDialog") renderScalePanel();
+    }
   }
 }
 async function connectScale(id, disconnect) {
   if (s.scaleBusy || running()) return;
-  const sequence = s.scalePanelSequence;
-  const scaleClient = client;
-  const active = () => s.modal === "scaleDialog" && s.scalePanelSequence === sequence && client === scaleClient;
+  const sequence = s.scalePanelSequence, owner = client;
+  const active = () => s.modal === "scaleDialog" && s.scalePanelSequence === sequence && client === owner;
   if (!active()) return;
+  const auxiliary = () => owner.snapshot.devices.some(d => d.id === id && d.connectionRole === "auxiliary");
+  if (owner.connection.deviceStreamConnected === false || scaleIsConnecting(owner) || auxiliary()) { renderScaleNativeStatus(); return; }
   s.scaleBusy = true;
   renderScalePanel();
-  $("scalePanelMessage").textContent = t(
-    disconnect ? "scaleDisconnecting" : "scaleConnecting",
-  );
   try {
-    if (disconnect) {
-      scaleClient.manuallyDisconnectedScale = id;
-      await scaleClient.put("/devices/disconnect", {deviceId:id});
-    } else {
-      scaleClient.manuallyDisconnectedScale = null;
-      const discovered = await scaleClient.scanDevices();
-      if (!active() || running()) return;
-      const availableTarget = devices => {
-        const device = devices.find(d => d.id === id && d.type === "scale");
-        if (device && (device.available !== false || ["connected","connecting"].includes(device.state))) return device;
-        throw new Error(s.language === "zh" ? "没有找到这台秤。请确认秤已开机，再点连接。" :
-          "Scale not found. Turn it on, then tap Connect again.");
-      };
-      const target = availableTarget(discovered);
-      // A scan can itself complete native auto-connect. Do not connect twice.
-      if (target.state !== "connected" && target.state !== "connecting") {
-        // A physical start can reach the host before its next UI status frame.
-        await scaleClient.requireIdle();
-        if (!active() || running()) return;
-        const current = availableTarget(scaleClient.snapshot.devices);
-        if (!["connecting","connected"].includes(current?.state)) {
-          try {
-            await scaleClient.put("/devices/connect", {deviceId:id});
-          } catch (error) {
-            if (!active()) return;
-            const latest = await scaleClient.refreshDevices();
-            if (!latest.some(d => d.id === id && ["connecting","connected"].includes(d.state))) throw error;
-          }
-        }
-      }
-    }
-    if (!active()) return;
-    const devices = await scaleClient.refreshDevices();
-    if (!active()) return;
-    s.devices = devices;
-    let matched = false;
-    for(let attempt=0;attempt<8;attempt++){
-      const device=s.devices.find(d=>d.id===id);
-      matched=disconnect?device?.state!=="connected":device?.state==="connected";
-      if(matched)break;
-      await new Promise(resolve=>setTimeout(resolve,500));
-      if(!active())return;
-      const devices=await scaleClient.refreshDevices();
-      if(!active())return;
-      s.devices=devices;
-    }
-    if(!matched)throw new Error(s.language==='zh'?'蓝牙秤未连接，请确认秤已开机且未被其他应用占用。':'Scale did not connect. Check that it is on and not connected to another app.');
-    $("scalePanelMessage").textContent = t(disconnect?"deviceDisconnected":"connected");
+    await owner.requireIdle();
+    if (!active() || running() || owner.connection.deviceStreamConnected === false || scaleIsConnecting(owner) || auxiliary()) return;
+    await owner.request("PUT", `/devices/${disconnect ? "disconnect" : "connect"}`, {deviceId:id}, 35000);
+    if (active()) { const devices = await owner.refreshDevices(); if (active()) { s.devices = devices; renderScaleNativeStatus(); } }
   } catch (error) {
-    if (!active()) return;
-    $("scalePanelMessage").textContent = explainError(error);
-    window.ceramicUI?.error(new Error(explainError(error)),()=>connectScale(id,disconnect));
+    if (owner !== client || s.modal !== "scaleDialog") return;
+    if (error.status === 409) {
+      setScalePanelMessage(s.language === "zh" ? "Decaid 未接纳本次请求，请查看当前设备状态。" : "Decaid did not accept this request. Check the current device status.", {source:owner.baseUrl, id, disconnect});
+      try { const devices = await owner.refreshDevices(); if (active()) { s.devices = devices; renderScaleNativeStatus(); } }
+      catch (readError) { if (active()) setScalePanelMessage(explainError(readError)); }
+    } else {
+      setScalePanelMessage(explainError(error), {source:owner.baseUrl, id, disconnect});
+    }
   } finally {
-    s.scaleBusy = false;
-    renderScalePanel();
+    if (owner === client) {
+      s.scaleBusy = false;
+      if (s.modal === "scaleDialog") renderScalePanel();
+    }
   }
 }
 function renderScaleTimer() {
@@ -3692,22 +3688,26 @@ function renderScaleTimer() {
 async function scaleTimer(action) {
   if (
     !s.connection.scaleConnected ||
+    s.connection.scaleStale ||
     running() ||
     s.scaleTimerBusy ||
     !["start", "stop", "reset"].includes(action)
   )
     return;
+  const owner = client;
   s.scaleTimerBusy = true;
-  $("scalePanelMessage").textContent = t("loading");
+  setScalePanelMessage(t("loading"));
   renderDevicesAndAmbient();
   try {
-    await client.put(`/scale/timer/${action}`);
-    $("scalePanelMessage").textContent = t("timerCommandSent");
+    await owner.put(`/scale/timer/${action}`);
+    if (owner === client) setScalePanelMessage(t("timerCommandSent"));
   } catch (error) {
-    $("scalePanelMessage").textContent = explainError(error);
+    if (owner === client) setScalePanelMessage(explainError(error));
   } finally {
-    s.scaleTimerBusy = false;
-    renderDevicesAndAmbient();
+    if (owner === client) {
+      s.scaleTimerBusy = false;
+      renderDevicesAndAmbient();
+    }
   }
 }
 const scalePowerRequests = new Map();
@@ -3743,7 +3743,7 @@ async function saveScalePower() {
     if (!current()) return;
     $("scalePowerMode").value = s.settings?.scalePowerMode ?? "disabled";
     if (s.modal === "scaleDialog") {
-      $("scalePanelMessage").textContent = t("scalePowerUnconfirmed");
+      setScalePanelMessage(t("scalePowerUnconfirmed"));
       toast(t("scalePowerUnconfirmed") + " " + explainError(error), true);
     }
   } finally {
