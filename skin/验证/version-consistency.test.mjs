@@ -39,3 +39,27 @@ test('all skin cache-busting v= query strings and SKIN_VERSION match manifest.js
  assert.ok(matchedCount>0,'expected cache-busting ?v= query strings in skin assets');
  assert.deepEqual(mismatches,[],`version mismatch against manifest.json (${manifest.version})`);
 });
+
+// Match local module, stylesheet, frame and artwork references even if ?v= is absent.
+// A template literal may include quoted expressions before its &v= field.
+const LOCAL_ASSET=/(["'\x60])((?:\.\.?\/)+[\w./-]+\.(?:js|css|html|png|svg|webp|jpe?g|woff2?)(?:\?(?:(?!\1)[^\r\n])*)?)\1|url\(\s*((?:\.\.?\/)+[\w./-]+\.[\w]+(?:\?[^)\s]+)?)\s*\)/g;
+function unversioned(text){
+ const bad=[];
+ for(const match of text.matchAll(LOCAL_ASSET)){
+  const ref=match[2]??match[3];
+  const versions=new URL(ref,'https://onecup.invalid/').searchParams.getAll('v');
+  if(versions.length!==1||versions[0]!==manifest.version)bad.push(ref);
+ }
+ return bad;
+}
+
+test('detect missing local versions while allowing inline and external assets',()=>{
+ const text=`import './a.js';url(./b.svg);<img src="../c.png">;import('./d.js?v=bad');url(data:image/png,abc);url(#ref);<a href="https://example.org/guide.html">`;
+ assert.deepEqual(unversioned(text),['./a.js','./b.svg','../c.png','./d.js?v=bad']);
+ assert.deepEqual(unversioned('`./flavor-wheel/index.html?lang=${x?\'zh\':\'en\'}&v='+manifest.version+'`'),[]);
+});
+
+test('local asset references require exactly one matching version',()=>{
+ const bad=walk(skinDir).flatMap(file=>unversioned(readFileSync(file,'utf8')).map(ref=>file.slice(skinDir.length)+' -> '+ref));
+ assert.deepEqual(bad,[]);
+});

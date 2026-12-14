@@ -48,12 +48,12 @@ body[data-ceramic-screen=taste] .ceramic-sensory{position:absolute;left:6.5%;rig
 .ceramic-sensory label:focus-within [data-ceramic-clear],.ceramic-sensory label:hover [data-ceramic-clear]{opacity:1}
 .ceramic-sensory input[type=range]{height:48px;min-height:48px}
 .ceramic-sensory input[type=range]::-webkit-slider-runnable-track{height:18px;border-radius:0;background:repeating-linear-gradient(90deg,#1b4a70 0 1px,transparent 1px 10%) 0 0/100% 11px no-repeat,linear-gradient(#e8f0f1,#c5dbe6) 0 10px/100% 8px no-repeat;box-shadow:none}
-.ceramic-sensory input[type=range]::-webkit-slider-thumb{width:2.8vw;height:2.8vw;min-width:30px;min-height:30px;margin-top:-.8vw;border:0;border-radius:50%;transform:none;box-shadow:none;background-image:url('./assets/ceramic/taste-reference.png');background-size:3604.55% 2254.55%;background-position:80.74% 35.34%}
+.ceramic-sensory input[type=range]::-webkit-slider-thumb{width:2.8vw;height:2.8vw;min-width:30px;min-height:30px;margin-top:-.8vw;border:0;border-radius:50%;transform:none;box-shadow:none;background-image:url('./assets/ceramic/taste-reference.png?v=0.2.47');background-size:3604.55% 2254.55%;background-position:80.74% 35.34%}
 #ceramicSweet::-webkit-slider-thumb{background-position:88.98% 46.31%}
 #ceramicBitter::-webkit-slider-thumb{background-position:80.48% 57.28%}
 body[data-ceramic-screen=taste] .ceramic-note-label{position:absolute;left:7%;right:6%;top:63%;height:7.5%;padding-top:2vh;border-top:1px solid var(--line);font-size:1.8vw;font-weight:600}
 body[data-ceramic-screen=taste] #ceramicFlavors{position:absolute;right:6%;top:64.1%;height:6%;margin:0;font-size:1.5vw;background:none}
-#ceramicFlavors::before{width:3.4vw;height:3.6vw;min-width:0;min-height:0;mask:none;border-radius:50%;background-image:url('./assets/ceramic/taste-reference.png');background-size:2883.64% 1710.34%;background-position:91.7% 68.84%}
+#ceramicFlavors::before{width:3.4vw;height:3.6vw;min-width:0;min-height:0;mask:none;border-radius:50%;background-image:url('./assets/ceramic/taste-reference.png?v=0.2.47');background-size:2883.64% 1710.34%;background-position:91.7% 68.84%}
 body[data-ceramic-screen=taste] #ceramicNote{position:absolute;left:7%;width:87%;top:70.5%;height:12%;min-height:0;font-size:1.5vw;padding:1vw 1.3vw;background:#fcfaf6;box-shadow:inset 0 2px 5px #645c4220;border:1px solid #d4d2cb}
 body[data-ceramic-screen=taste] .ceramic-taste-actions{position:absolute;left:7%;right:5%;top:85.5%;height:10.2%;gap:.7vw}
 body[data-ceramic-screen=taste] .ceramic-taste-actions .button{font-size:2.4vw;min-height:44px;border-radius:1.2vw;font-weight:650}
@@ -76,7 +76,7 @@ body[data-ceramic-screen=taste] #ceramicTweak,body[data-ceramic-screen=taste] #c
 .ceramic-adjust-dialog>.dialog-header h2,.ceramic-steam-dialog>.dialog-header h2{position:absolute;left:35%;width:30%;margin:0;text-align:center;font-size:2.1vw}
 .ceramic-adjust-dialog>.dialog-header .close-button,.ceramic-steam-dialog>.dialog-header .close-button{margin-left:auto}
 /* Steam photograph keeps the original milk surface and wand. Only the clock is live. */
-.ceramic-steam-art{background-image:url('./assets/ceramic/steam-clean.png');background-size:100vw auto;background-position:0 -10.5vh;border-radius:0;overflow:hidden}
+.ceramic-steam-art{background-image:url('./assets/ceramic/steam-clean.png?v=0.2.47');background-size:100vw auto;background-position:0 -10.5vh;border-radius:0;overflow:hidden}
 .ceramic-steam-clock{left:25%;top:34%;width:52%;height:42%;padding:0;background:none;box-shadow:none;border-radius:0;gap:.6vh}
 .ceramic-steam-clock>strong{font-size:8.7vw!important;line-height:1.08;margin:1.2vh 0 1.3vh}
 .ceramic-steam-clock>span{font-size:1.8vw}.ceramic-steam-clock>b{font-size:3.3vw!important}

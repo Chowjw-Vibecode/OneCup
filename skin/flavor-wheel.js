@@ -7,7 +7,14 @@ export function openFlavorWheel({values=[],locale='zh',onConfirm=()=>{},onClose=
  const frame=document.createElement('iframe');frame.title=locale==='zh'?'风味轮':'Flavor wheel';frame.style.cssText='display:block;border:0;width:100%;height:100%';
  const indicators=[];
  let closed=false;
- function close(){if(closed)return;closed=true;window.removeEventListener('message',receive);for(const indicator of indicators)indicator.remove();box.remove();if(previous?.isConnected)previous.focus({preventScroll:true});onClose();}
+ function syncTheme(){
+  const target=frame.contentDocument?.documentElement;
+  if(closed||!target)return;
+  if(document.documentElement.dataset.theme==='dark')target.dataset.theme='dark';
+  else delete target.dataset.theme;
+ }
+ const themeObserver=typeof MutationObserver==='function'?new MutationObserver(syncTheme):null;
+ function close(){if(closed)return;closed=true;themeObserver?.disconnect();window.removeEventListener('message',receive);for(const indicator of indicators)indicator.remove();box.remove();if(previous?.isConnected)previous.focus({preventScroll:true});onClose();}
  function receive(event){
   if(closed||event.source!==frame.contentWindow||event.origin!==location.origin)return;
   if(event.data?.type==='thiscup-flavor-ready'){
@@ -19,15 +26,15 @@ export function openFlavorWheel({values=[],locale='zh',onConfirm=()=>{},onClose=
      indicators.push(indicator);
     }
    }
-   const theme=document.documentElement?.dataset?.theme==='dark'?'dark':'light';
-   if(frame.contentDocument?.documentElement){if(theme==='dark')frame.contentDocument.documentElement.dataset.theme='dark';else delete frame.contentDocument.documentElement.dataset.theme;}
+   syncTheme();
+   themeObserver?.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
    frame.contentWindow.postMessage({type:'thiscup-flavor-init',values:[...values]},location.origin);
   }
   else if(event.data?.type==='thiscup-flavor-cancel')close();
   else if(event.data?.type==='thiscup-flavor-confirm'&&Array.isArray(event.data.values)&&event.data.values.every(v=>typeof v==='string')){const chosen=[...event.data.values];close();onConfirm(chosen);}
  }
  window.addEventListener('message',receive);
- frame.src=new URL(`./flavor-wheel/index.html?lang=${locale==='en'?'en':'zh'}&v=0.2.46&rev=water-20261118`,import.meta.url).href;
+ frame.src=new URL(`./flavor-wheel/index.html?lang=${locale==='en'?'en':'zh'}&v=0.2.47&rev=water-20261118`,import.meta.url).href;
  box.append(frame);document.body.append(box);frame.focus();
  return {close};
 }

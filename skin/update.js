@@ -1,8 +1,8 @@
-import {mirrorReleasesUrl,trustedMirrorAsset,normalizeMirrorReleases,confirmedMirrorDownloadFailure} from './china-mirror.js?v=0.2.46';
+import {mirrorReleasesUrl,trustedMirrorAsset,normalizeMirrorReleases,confirmedMirrorDownloadFailure} from './china-mirror.js?v=0.2.47';
 // Skin-only updates via Decaid's documented installer. No machine command or data reset.
 // Native installer behavior: decentespresso/decaid lib/src/services/webserver/webui_handler.dart
 // and lib/src/webui_support/webui_storage.dart (installFromUrl / _installFromDirectory).
-import {isUsageEnvironment} from './usage.js?v=0.2.46';
+import {isUsageEnvironment} from './usage.js?v=0.2.47';
 export const UPDATE_STORAGE_KEY='thiscup.autoUpdate.v1';
 export const CHINA_MIRROR_STORAGE_KEY='onecup.chinaMirror.v1';
 export const CHINA_MIRROR_REPOSITORY='chowjw/OneCup';
@@ -56,7 +56,7 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
  function setChinaMirrorEnabled(value){
   chinaMirror=value===true;
   try{const raw=String(chinaMirror);storage.setItem(CHINA_MIRROR_STORAGE_KEY,raw);if(storage.getItem(CHINA_MIRROR_STORAGE_KEY)!==raw)throw Error('readback failed');mirrorPreferenceSaved=true;}catch{mirrorPreferenceSaved=false;}
-  if(!working&&!saved.pending&&!installedVersion&&mirrorPreferenceSaved&&read()){availableTarget=null;saved.nextCheck=0;persist();emit(saved.enabled?'waiting':'disabled');refresh();}
+  if(!working&&!installedVersion&&mirrorPreferenceSaved&&read()&&!saved.pending){availableTarget=null;saved.nextCheck=0;persist();emit(saved.enabled?'waiting':'disabled');refresh();}
   else emit(state.phase,state);
   return chinaMirror;
  }
@@ -72,10 +72,24 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
  }
  function cancel(){if(timer!==null)clearTimer(timer);timer=null;}
  function schedule(delay){cancel();if(active&&!disposed&&(saved.enabled||saved.pending))timer=setTimer(()=>{timer=null;void tick();},Math.max(0,delay));}
- function finishInstalled(target){
+ // Two pages may submit the same version. Only the exact reservation owns its result.
+ function samePending(pending,target){
+  return pending && target && pending.attempt===target.attempt && pending.version===target.version &&
+    pending.url===target.url && pending.apiOrigin===target.apiOrigin;
+ }
+ function ownsPending(owner,target){
+  if(!read()){emit('storage_error');return false;}
+  const pending=saved.pending;
+  if(samePending(pending,target) && getClient()===owner && origin(context())===target.apiOrigin)return true;
+  availableTarget=null;
+  emit(pending?'awaiting_confirmation':saved.enabled?'waiting':'disabled');
+  schedule(RECHECK);
+  return false;
+ }
+ function finishInstalled(target,expected=null){
   // Preserve an opt-out or a newer in-flight update saved by another page.
   if(!read()||!preferenceSaved){installedVersion=target.version;emit('storage_error');return;}
-  if(saved.pending&&compare(version(saved.pending.version),version(target.version))>0){emit('awaiting_confirmation');schedule(60_000);return;}
+  if(saved.pending && !samePending(saved.pending,expected)){emit('awaiting_confirmation');schedule(60_000);return;}
   installedVersion=target.version;saved.pending=null;
   if(!persist()){emit('storage_error');return;}
   emit('reload_pending');
@@ -83,16 +97,35 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
   schedule(RECHECK);
  }
  // Only release the reservation for the request whose outcome we actually know.
- function retryVersionRead(target){
-  if(!read() || !saved.pending || saved.pending.attempt!==target.attempt ||
-     saved.pending.url!==target.url || saved.pending.apiOrigin!==target.apiOrigin)return false;
+ function retryVersionRead(){
   saved.pending=null;
   saved.nextCheck=now()+RECHECK;
   availableTarget=null;
-  if(!persist()){emit('storage_error');return true;}
+  if(!persist()){emit('storage_error');return;}
   emit(saved.enabled?'error':'disabled');
   schedule(RECHECK);
-  return true;
+ }
+ // Immediate and recovered receipts must pass the same download-only proof.
+ function isMirrorFailure(target,error){
+  return trustedMirrorAsset(target.url,'v'+target.version,`onecup-${target.version}.zip`,CHINA_MIRROR_REPOSITORY) &&
+    confirmedMirrorDownloadFailure(error,context().nativeCommit);
+ }
+ async function fallbackMirror(owner,target){
+  saved.pending=null;availableTarget=null;if(!persist()){emit('storage_error');return;}
+  if(!saved.enabled){emit('disabled');return;}
+  try{
+   const response=await fetchImpl(RELEASES_URL,{headers:{Accept:'application/json'},credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15_000)});
+   if(!response.ok)throw Error('fallback unavailable');
+   const releases=await response.json();if(!Array.isArray(releases))throw Error('invalid releases');
+   const fallback=selectSkinUpdate(releases.filter(r=>r.tag_name==='v'+target.version),currentVersion);
+   if(!fallback||new URL(fallback.url).hostname!=='github.com')throw Error('same-version package unavailable');
+   if(!active||disposed)return;
+   if(!read()){emit('storage_error');return;}
+   if(!saved.enabled&&!saved.pending){emit('disabled');return;}
+   if(getClient()!==owner){emit('waiting');schedule(RECHECK);return;}
+   if(saved.pending){await verify(owner,saved.pending);return;}
+   checkSource='github';fallbackUsed=true;availableTarget=fallback;emit('available',{version:fallback.version});schedule(RECHECK);
+  }catch{emit('error');schedule(CHECK_INTERVAL);}
  }
  async function verify(owner,target){
   // Read-only resolution remains allowed after opt-out or a machine operation starts.
@@ -101,13 +134,17 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
   try{
    const skin=await owner.get('/webui/skins/this-cup');
    installed=skin?.id==='this-cup'?version(skin.version):null;
-   if(installed && compare(installed,version(target.version))>=0){finishInstalled({version:installed.value});return;}
+   if(!ownsPending(owner,target))return;
+   if(installed && compare(installed,version(target.version))>=0){finishInstalled({version:installed.value},target);return;}
   }catch{ /* Keep verifying when the native version is temporarily unavailable. */ }
   if(target.attempt && readReceipt){
    try{
     const receipt=await readReceipt(context(),target.attempt);
+    if(!ownsPending(owner,target))return;
+    if(receipt?.state==='finished' && isMirrorFailure(target,{status:receipt.status,details:{error:receipt.error}}))
+     return fallbackMirror(owner,target);
     // Older helpers also used not_newer when their version read failed.
-    if((receipt?.state==='version_unavailable' || (receipt?.state==='not_newer' && installed)) && retryVersionRead(target))return;
+    if(receipt?.state==='version_unavailable' || (receipt?.state==='not_newer' && installed))return retryVersionRead();
    }catch{ /* A missing receipt cannot rule out a native installation. */ }
   }
   emit('awaiting_confirmation');schedule(60_000);
@@ -144,50 +181,35 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
   try{
    if(submitPaired){
     const result=await submitPaired();
-    if(result==='version_unavailable' && retryVersionRead(reservation))return;
+    if(result==='version_unavailable'){if(ownsPending(owner,reservation))retryVersionRead();return;}
    }
    else if(typeof owner.request==='function')await owner.request('POST','/webui/skins/install/url',{url:target.url},120_000);
    else await owner.post('/webui/skins/install/url',{url:target.url});
   }catch(error){
-   // Only a fully received, audited download-phase error can release this reservation.
-   // Timeouts, unknown builds and copy failures continue through read-only verification.
-   if(trustedMirrorAsset(target.url,'v'+target.version,`onecup-${target.version}.zip`,CHINA_MIRROR_REPOSITORY)&&confirmedMirrorDownloadFailure(error,context().nativeCommit)){
-    if(read()&&saved.pending?.url===target.url&&saved.pending.version===target.version&&saved.pending.apiOrigin===origin(context())&&getClient()===owner){
-     saved.pending=null;availableTarget=null;if(!persist()){emit('storage_error');return;}
-     if(!saved.enabled){emit('disabled');return;}
-     try{
-      const response=await fetchImpl(RELEASES_URL,{headers:{Accept:'application/json'},credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15_000)});
-      if(!response.ok)throw Error('fallback unavailable');
-      const releases=await response.json();if(!Array.isArray(releases))throw Error('invalid releases');
-      const fallback=selectSkinUpdate(releases.filter(r=>r.tag_name==='v'+target.version),currentVersion);
-      if(!fallback||new URL(fallback.url).hostname!=='github.com')throw Error('same-version package unavailable');
-      if(!active||disposed||!read()||!saved.enabled||getClient()!==owner)return;
-      if(saved.pending){await verify(owner,saved.pending);return;}
-      checkSource='github';fallbackUsed=true;availableTarget=fallback;emit('available',{version:fallback.version});schedule(RECHECK);
-     }catch{emit('error');schedule(CHECK_INTERVAL);}
-     return;
-    }
-   }
+   if(!ownsPending(owner,reservation))return;
+   if(isMirrorFailure(reservation,error))return fallbackMirror(owner,reservation);
    // A 60-second pairing challenge expired before the helper accepted the POST.
    // No installation started; release the reservation and retry shortly.
-   if(prepareInstall && error?.status===403 && error?.details?.code==='expired' && retryVersionRead(reservation))return;
+   if(prepareInstall && error?.status===403 && error?.details?.code==='expired')return retryVersionRead();
    // These responses reject the route before an installer can run. Other failures remain uncertain.
    if([401,403,404,405].includes(error?.status)){
-    if(read()&&saved.pending?.version===target.version){saved.pending=null;availableTarget=null;persist();emit(prepareInstall?'pairing_required':'unsupported',{version:target.version});schedule(CHECK_INTERVAL);return;}
+    saved.pending=null;availableTarget=null;
+    if(!persist()){emit('storage_error');return;}
+    emit(prepareInstall?'pairing_required':'unsupported',{version:target.version});schedule(CHECK_INTERVAL);return;
    }
    // A submitted POST may still finish natively. Read back; never replay it.
   }
-  await verify(owner,saved.pending??{...target,apiOrigin:origin(context())});
+  await verify(owner,reservation);
  }
  async function tick(manual=false){
   if(!active||disposed||working)return;
-  if(!saved.pending&&!saved.enabled&&!manual)return;
+  if(!read()||!preferenceSaved){emit('storage_error');return;}
   working=true;
   try{
-   if(installedVersion){emit('reload_pending');if(saved.enabled&&canAutoInstall(context())){try{reload();}catch{}}else schedule(RECHECK);return;}
+   if(installedVersion&&!saved.pending){emit('reload_pending');if(saved.enabled&&canAutoInstall(context())){try{reload();}catch{}}else schedule(RECHECK);return;}
    const owner=getClient();
    if(saved.pending){if(owner?.get)await verify(owner,saved.pending);else{emit('awaiting_confirmation');schedule(60_000);}return;}
-   if(!read()||!preferenceSaved||!readMirror()){emit('storage_error');return;}
+   if(!readMirror()){emit('storage_error');return;}
    if(!saved.enabled&&!manual){emit('disabled');return;}
    if(manual&&!isUsageEnvironment(context())){emit('unsupported');return;}
    if(!manual&&now()<readyAt){schedule(readyAt-now());return;}
@@ -199,6 +221,7 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
    const target=await lookup();
    if(!active||disposed)return;
    if(!read()||!preferenceSaved||!readMirror()){emit('storage_error');return;}
+   if(saved.pending){availableTarget=null;await verify(owner,saved.pending);return;}
    if(chinaMirror!==requestedMirror){availableTarget=null;saved.nextCheck=0;persist();emit(saved.enabled?'waiting':'disabled');schedule(RECHECK);return;}
    availableTarget=target;
    if(!saved.enabled){emit(manual?(target?'available':'current'):'disabled',{version:target?.version??null});return;}
@@ -214,7 +237,7 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
   if(!preferenceSaved)emit('storage_error');else{emit(saved.pending?'awaiting_confirmation':saved.enabled?'waiting':'disabled');schedule(START_DELAY);}}
  function stop(){active=false;cancel();}
  function refresh(){if(!active||disposed||working)return;if(saved.pending){schedule(0);return;}if(!saved.enabled)return;schedule(Math.max(0,readyAt-now()));}
- function setEnabled(value){saved.enabled=value===true;if(saved.enabled&&!saved.pending)saved.nextCheck=Math.min(saved.nextCheck,now()+CHECK_INTERVAL);persist();cancel();if(saved.pending){emit('awaiting_confirmation');schedule(0);}else if(!preferenceSaved)emit('storage_error');else{emit(saved.enabled?'waiting':'disabled');if(saved.enabled)refresh();}return saved.enabled;}
+ function setEnabled(value){read();saved.enabled=value===true;if(saved.enabled&&!saved.pending)saved.nextCheck=Math.min(saved.nextCheck,now()+CHECK_INTERVAL);persist();cancel();if(saved.pending){emit('awaiting_confirmation');schedule(0);}else if(!preferenceSaved)emit('storage_error');else{emit(saved.enabled?'waiting':'disabled');if(saved.enabled)refresh();}return saved.enabled;}
  const pageShow=event=>{if(event.persisted)start();};
  read();readMirror();events?.addEventListener('pagehide',stop);events?.addEventListener('pageshow',pageShow);
  return{get enabled(){return saved.enabled;},get preferenceSaved(){return preferenceSaved;},get status(){return {...state,enabled:saved.enabled,preferenceSaved,chinaMirror,mirrorPreferenceSaved};},get chinaMirrorEnabled(){return chinaMirror;},get mirrorPreferenceSaved(){return mirrorPreferenceSaved;},start,stop,refresh,setEnabled,setChinaMirrorEnabled,checkNow:()=>tick(true),

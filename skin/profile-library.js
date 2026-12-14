@@ -1,7 +1,7 @@
-import {profileLibraryData} from './profile-library-data.js';
-import {selectedProfileContext,profileExecutionKey} from './client.js';
-import {stageLabel} from './stage-labels.js';
-import {observeScrollFade,updateScrollFade} from './scroll-fade.js?v=0.2.46';
+import {profileLibraryData} from './profile-library-data.js?v=0.2.47';
+import {selectedProfileContext,profileExecutionKey} from './client.js?v=0.2.47';
+import {stageLabel} from './stage-labels.js?v=0.2.47';
+import {observeScrollFade,updateScrollFade} from './scroll-fade.js?v=0.2.47';
 
 const number = v => v !== null && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v)) ? Number(v) : null;
 const format = v => number(v) === null ? '—' : String(Math.round(Number(v) * 100) / 100);
@@ -207,9 +207,9 @@ export function mountProfileLibrary(api={}) {
  }
  fill();items.scrollTop=scroll;trackScrollFade(items);
  }
- function render(){clearScrollFades();if(!root)return;const previous=root.querySelector('.pl-profiles');if(previous)scroll=previous.scrollTop;root.replaceChildren();
+ function render(resetScroll=false){clearScrollFades();if(!root)return;const previous=root.querySelector('.pl-profiles');if(resetScroll)scroll=0;else if(previous)scroll=previous.scrollTop;root.replaceChildren();
  root.classList.toggle('pl-reading',page==='info');
- const header=el('header','pl-header');const brand=el('img','pl-brand');brand.src=new URL('./assets/ceramic/onecup-brand.svg',import.meta.url).href;brand.alt='这一杯 · OneCup';const actions=el('div','water-header-actions');const closeBtn=button('×',dismiss,'pl-close');closeBtn.setAttribute('aria-label','关闭');actions.append(el('onecup-water'),closeBtn);header.append(brand,el('h1','',page==='info'?'方案介绍':'选择方案'),actions);root.append(header);
+ const header=el('header','pl-header');const brand=el('img','pl-brand');brand.src=new URL('./assets/ceramic/onecup-brand.svg?v=0.2.47',import.meta.url).href;brand.alt='这一杯 · OneCup';const actions=el('div','water-header-actions');const closeBtn=button('×',dismiss,'pl-close');closeBtn.setAttribute('aria-label','关闭');actions.append(el('onecup-water'),closeBtn);header.append(brand,el('h1','',page==='info'?'方案介绍':'选择方案'),actions);root.append(header);
  if(page==='info'&&current()){
   const main=el('main','pl-main');
   renderIntroduction(main,current());
@@ -219,7 +219,7 @@ export function mountProfileLibrary(api={}) {
   return;
  }
  if(page==='info'){page='list';render();return;}
- const main=el('main','pl-main'),nav=el('nav','pl-categories');nav.setAttribute('aria-label','方案分类');for(const[id,name]of categories){const b=button(name,()=>{if(id==='community'){api.onCommunity?.();return;}category=id;query='';page='list';scroll=0;render();},id===category?'active':'');b.setAttribute('aria-current',id===category?'page':'false');nav.append(b);}const content=el('div','pl-content');main.append(nav,content);root.append(main);
+ const main=el('main','pl-main'),nav=el('nav','pl-categories');nav.setAttribute('aria-label','方案分类');for(const[id,name]of categories){const b=button(name,()=>{if(id==='community'){api.onCommunity?.();return;}category=id;query='';page='list';render(true);},id===category?'active':'');b.setAttribute('aria-current',id===category?'page':'false');nav.append(b);}const content=el('div','pl-content');main.append(nav,content);root.append(main);
  if(page==='detail'){detail();trackScrollFade(root.querySelector('.pl-guide'));}else list();
  const foot=el('footer','pl-footer');foot.append(button('‹ 返回',back));const notice=el('p','pl-selection',selected?selected.profile.title:'请选择方案');foot.append(notice);if(page==='detail'){const apply=button('✓ 使用此方案',async()=>{if(!canApply())return;const entry=current();applying=true;apply.disabled=true;try{await api.onApply?.(entry);}finally{applying=false;if(root)render();}},'pl-apply');apply.disabled=!canApply();foot.append(apply);}root.append(foot);localize(root);
  }

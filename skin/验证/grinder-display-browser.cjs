@@ -73,7 +73,52 @@ window.lab={api,calls,panel,
    await page.evaluate(()=>lab.state({state:'grinding',busy:true}));await page.evaluate(()=>lab.notify());
    await page.locator('.gp-run-actions [data-gp=stop]').tap();assert.equal(await page.evaluate(()=>lab.calls.filter(c=>c==='stop').length),1);await page.evaluate(()=>lab.settle());
    assert.equal(await page.evaluate(()=>lab.calls.includes('unsafe-command')),false);
-   results.push({width,height,dpr,theme,notifications:10,timeout:true,disconnect:true,deviceChange:true,idle:true,stopAvailable:true});await page.close();
+   // Simulate the highest existing overlay and test the actual pointer target.
+   await page.evaluate(()=>{
+    const layer=document.createElement('div');layer.id='covered';layer.style.cssText='position:fixed;inset:0;z-index:20000';
+    document.body.append(layer);document.getElementById('grinderHost').classList.add('protect-motion');
+   });
+   assert(await page.locator('.gp-run-actions [data-gp=stop]').evaluate(el=>{
+    const box=el.getBoundingClientRect();return el.contains(document.elementFromPoint(box.x+box.width/2,box.y+box.height/2));
+   }));
+   await page.evaluate(async()=>{
+    document.getElementById('covered').remove();
+    document.getElementById('grinderHost').classList.remove('protect-motion');
+    lab.panel.destroy();
+    await lab.state({state:'idle',busy:false});
+    lab.newClient=()=>{
+     const current={...lab.api.cachedState,deviceId:'fixture-b',connected:true,observation:'ready'};
+     const devices=[{id:current.deviceId,name:'Test',type:'grinder',state:'connecting'}];
+     const listeners=new Set();
+     return {connection:{deviceStreamConnected:true},snapshot:{devices},grinder:{
+      cachedState:current,subscribe(fn){listeners.add(fn);return ()=>listeners.delete(fn)},listeners,
+      getState:async()=>current, getRecipe:async()=>current.config, listDevices:async()=>devices.map(d=>({...d}))
+     }};
+    };
+    thisCup.client=lab.first=lab.newClient();thisCupGrinderPanel.updateEntry();
+    document.querySelector('#grinderButton').click();
+   });
+   await page.locator('[data-gp=increment][data-field=grindSize][data-delta="1"]').click();
+   const gap=page.locator('[data-gp=edit][data-field=grindSize] strong');
+   assert.equal(await gap.innerText(),'551');
+   await page.evaluate(()=>{
+    thisCupGrinderPanel.detachClient(true);
+    thisCup.client=lab.second=lab.newClient();thisCupGrinderPanel.restoreClient();
+   });
+   await page.waitForFunction(()=>document.querySelector('[data-gp=edit][data-field=grindSize] strong')?.textContent==='551');
+   assert.equal(await page.evaluate(()=>lab.first.grinder.listeners.size),0);
+   await page.locator('[data-gp=devices]').click();
+   const label=page.locator('[data-device-status]');
+   assert.match(await label.innerText(),/^正在连接/);
+   await page.evaluate(()=>{lab.second.snapshot.devices[0].state='connected';thisCupGrinderPanel.updateEntry()});
+   assert.match(await label.innerText(),/已连接/);
+   await page.evaluate(()=>{lab.second.connection.deviceStreamConnected=false;thisCupGrinderPanel.updateEntry()});
+   assert.match(await label.innerText(),/同步/);
+   await page.evaluate(()=>{lab.second.snapshot.devices[0].state='disconnected';lab.second.connection.deviceStreamConnected=true;thisCupGrinderPanel.updateEntry()});
+   assert.match(await label.innerText(),/未连接|断开/);
+   await page.evaluate(()=>thisCupGrinderPanel.detachClient(false));
+   assert.equal(await page.locator('.gp-overlay').count(),0);
+   results.push({width,height,dpr,theme,foreground:true,clientRestore:true,livePicker:true,notifications:10,timeout:true,disconnect:true,deviceChange:true,idle:true,stopAvailable:true});await page.close();
   }
   assert.deepEqual(errors,[]);console.log(JSON.stringify({passed:true,results,errors},null,2));
  }finally{await browser.close();await new Promise(r=>server.close(r))}

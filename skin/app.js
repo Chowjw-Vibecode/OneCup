@@ -1,22 +1,22 @@
-import {registerWaterStatus,updateWaterStatus} from "./water-status.js?v=0.2.46";
-import {mountProfileLibrary,libraryHistoryIdentity} from "./profile-library.js?v=0.2.46";
-import {isPreparation,isProfileSample,shotMeasurements,collapseProgress} from "./brew-timeline.js";
-import {stageLabel} from "./stage-labels.js?v=0.2.46";
-import {pendingInventoryIds,pendingInventoryCursor,rememberInventoryAttempt,rememberInventoryShot,forgetInventoryShot} from "./inventory-pending.js?v=0.2.46";
-import {consumeSavedShot} from "./shot-inventory.js?v=0.2.46";
-import {telemetryPath} from "./chart-path.js?v=0.2.46";
-import {setGroupHeadHint} from "./ghc-icons.js?v=0.2.46";
-import {mountProfileIntro} from "./profile-intro.js?v=0.2.46";
-import {mountOnlineProfiles} from "./online-profiles.js?v=0.2.46";
-import {mountCeramic} from "./ceramic-ui.js?v=0.2.46";
-import {paintGauge,gaugeSpec} from "./instruments.js?v=0.2.46";
-import { DecaidClient, selectedProfileContext, profileExecutionKey, resolveProfileIdentity, rebaseWorkflowDraft } from "./client.js?v=0.2.46";
-import { createDisplayManager, DEFAULT_DISPLAY_PREFERENCES } from "./display.js?v=0.2.46";
-import {copyPairingPublicKey,preparePairedInstall,readPairedReceipt} from "./update-pairing.js?v=0.2.46";
-import { createSkinUpdater } from "./update.js?v=0.2.46";
-import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.46';
-import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.46";
-import { observeScrollFade, updateScrollFade } from "./scroll-fade.js?v=0.2.46";
+import {registerWaterStatus,updateWaterStatus} from "./water-status.js?v=0.2.47";
+import {mountProfileLibrary,libraryHistoryIdentity} from "./profile-library.js?v=0.2.47";
+import {isPreparation,isProfileSample,shotMeasurements,collapseProgress} from "./brew-timeline.js?v=0.2.47";
+import {stageLabel} from "./stage-labels.js?v=0.2.47";
+import {pendingInventoryIds,pendingInventoryCursor,rememberInventoryAttempt,rememberInventoryShot,forgetInventoryShot} from "./inventory-pending.js?v=0.2.47";
+import {consumeSavedShot} from "./shot-inventory.js?v=0.2.47";
+import {telemetryPath} from "./chart-path.js?v=0.2.47";
+import {setGroupHeadHint} from "./ghc-icons.js?v=0.2.47";
+import {mountProfileIntro} from "./profile-intro.js?v=0.2.47";
+import {mountOnlineProfiles} from "./online-profiles.js?v=0.2.47";
+import {mountCeramic} from "./ceramic-ui.js?v=0.2.47";
+import {paintGauge,gaugeSpec} from "./instruments.js?v=0.2.47";
+import { DecaidClient, selectedProfileContext, profileExecutionKey, resolveProfileIdentity, rebaseWorkflowDraft } from "./client.js?v=0.2.47";
+import { createDisplayManager, DEFAULT_DISPLAY_PREFERENCES } from "./display.js?v=0.2.47";
+import {copyPairingPublicKey,preparePairedInstall,readPairedReceipt} from "./update-pairing.js?v=0.2.47";
+import { createSkinUpdater } from "./update.js?v=0.2.47";
+import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.47';
+import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.47";
+import { observeScrollFade, updateScrollFade } from "./scroll-fade.js?v=0.2.47";
 
 const $ = (id) => document.getElementById(id);
 const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
@@ -69,7 +69,7 @@ let cupPersistenceWarningAt=0;
 let skinUpdater;
 registerWaterStatus();
 
-const SKIN_VERSION = "0.2.46";
+const SKIN_VERSION = "0.2.47";
 const s = {
   language: store.get("language", "zh"),
   theme: store.get("theme", "light"),
@@ -1208,17 +1208,25 @@ function sampleOf(snapshot, origin) {
 // Scale and machine snapshots arrive independently. Never stamp a newer
 // scale reading onto an older machine point. Keep a small timestamped buffer.
 function alignedScale(scale, machineTime) {
-  const timestamp = Date.parse(scale?.timestamp);
-  s.scaleSamples ??= [];
-  if (Number.isFinite(timestamp)) {
-    const index = s.scaleSamples.findIndex(item => item.timestamp === timestamp);
-    const item = { timestamp, scale: { ...scale } };
-    if (index >= 0) s.scaleSamples[index] = item;
-    else s.scaleSamples.push(item);
-    s.scaleSamples.sort((a,b) => a.timestamp-b.timestamp);
-    if (s.scaleSamples.length > 128) s.scaleSamples.splice(0, s.scaleSamples.length-128);
+  // The connection callback follows this snapshot. Use the live owner here.
+  const live = client?.connection ?? s.connection;
+  const primary = client?.lastPrimaryScaleId ?? null;
+  if (s.scaleSampleOwner !== primary) {
+    s.scaleSamples = [];
+    s.scaleSampleOwner = primary;
   }
-  if (s.connection.scaleStale) return null;
+  const timestamp = Date.parse(scale?.timestamp);
+  if (!live.scaleConnected || live.scaleStale || live.scaleStreamConnected === false || !Number.isFinite(timestamp)) {
+    s.scaleSamples = [];
+    return null;
+  }
+  s.scaleSamples ??= [];
+  const index = s.scaleSamples.findIndex(item => item.timestamp === timestamp);
+  const item = { timestamp, scale: { ...scale } };
+  if (index >= 0) s.scaleSamples[index] = item;
+  else s.scaleSamples.push(item);
+  s.scaleSamples.sort((a,b) => a.timestamp-b.timestamp);
+  if (s.scaleSamples.length > 128) s.scaleSamples.splice(0, s.scaleSamples.length-128);
   const sample = s.scaleSamples.findLast(item => item.timestamp <= machineTime);
   return sample && machineTime-sample.timestamp <= 5000 ? sample.scale : null;
 }
@@ -1519,7 +1527,7 @@ async function connect(base) {
   s.stopAwaiting = false;
   displayManager?.stop();
   s.grinderSubscription?.();
-  window.thisCupGrinderPanel?.closeProtection();
+  window.thisCupGrinderPanel?.detachClient?.(sameAddress);
   s.grinderObserverStop?.();
   client?.close();
   s.scaleBusy = false;
@@ -1565,6 +1573,7 @@ async function connect(base) {
     s.grinderDeviceSignature = undefined;
     if (!sameAddress) {
       s.grinderOperationPending = false;
+      s.grinderIdleDeviceId = null;
       s.grinderProtectionShown = false;
     }
     s.grinderSubscription = client.grinder.subscribe(() => renderDevicesAndAmbient());
@@ -1584,6 +1593,7 @@ async function connect(base) {
     if (!sameAddress) s.profileIdentity = null;
     setWorkflow(context.workflow, { force: !sameAddress });
     store.set("baseUrl", s.baseUrl);
+    window.thisCupGrinderPanel?.restoreClient?.();
     if (!s.workflowConflict) status("");
     await Promise.allSettled([loadFavorites(), refreshHistory(false)]);
     render();
@@ -2743,7 +2753,14 @@ function renderSkinUpdateSetting() {
 }
 function skinUpdateContext() {
   const grinder=client?.grinder?.cachedState;
-  const grinderBusy=grinder?.available!==false&&Boolean(s.grinderOperationPending||grinder?.busy||grinder?.operation||grinder?.state==='grinding'||['checking','unknown'].includes(grinder?.observation)||(grinder?.connected&&grinder.state!=='idle'));
+  // Losing the plugin cannot acknowledge an outstanding operation. A device
+  // last confirmed idle may disconnect without blocking updates indefinitely.
+  const idleDisconnect = !grinder?.connected && grinder?.observationReason === 'device_disconnected' &&
+    s.grinderIdleDeviceId != null && grinder.deviceId === s.grinderIdleDeviceId;
+  const grinderBusy = Boolean(s.grinderOperationPending || grinder?.busy || grinder?.operation ||
+    grinder?.grind || grinder?.state === 'grinding' || (grinder?.available !== false &&
+      ((!idleDisconnect && ['checking','unknown'].includes(grinder?.observation)) ||
+       (grinder?.connected && grinder.state !== 'idle'))));
   const dialog=[...document.querySelectorAll('.overlay:not([hidden]),[role="dialog"],[aria-modal="true"]')].some(el=>el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden');
   return {pageUrl:location.href,apiUrl:s.baseUrl,host:window.__DECENT_HOST__,connection:s.connection,settings:s.settings,machineState:machineState(),nativeCommit:s.info?.commit,
     busy:s.busy||Boolean(s.awaiting)||running()||cupReporter?.hasPendingLocal===true,
@@ -3033,7 +3050,7 @@ window.addEventListener("pagehide", () => {
   workflowPollClosed = true;
   clearInterval(workflowPollTimer);
   s.grinderSubscription?.();
-  window.thisCupGrinderPanel?.closeProtection();
+  window.thisCupGrinderPanel?.detachClient?.(true);
   s.grinderObserverStop?.();
   client?.close();
 });
@@ -3384,10 +3401,6 @@ function renderDevicesAndAmbient() {
     isWater = state === "needswater";
   const grinder = client?.grinder.cachedState;
   const uncertainGrinder = ["checking", "unknown"].includes(grinder?.observation);
-  if (grinder?.busy || grinder?.state === "grinding" || grinder?.operation)
-    s.grinderOperationPending = true;
-  else if ((!grinder?.observation || grinder.observation === "ready") && grinder?.connected && grinder.state === "idle")
-    s.grinderOperationPending = false;
   const ambientState = isSleep || isWater;
   const command = grinder?.operation?.kind ?? grinder?.operation;
   const motionPhase = ["adjusting", "starting", "stopping"].includes(grinder?.phase);
@@ -3399,14 +3412,25 @@ function renderDevicesAndAmbient() {
   // phase from the driver is usable; an invalidated or disconnected sample is not.
   const confirmedMotion = grinder?.connected && mayMove && (!uncertainGrinder ||
     (grinder.observation === "unknown" && !grinder.observationReason && motionPhase));
+  if (mayMove) {
+    s.grinderOperationPending = true;
+    s.grinderIdleDeviceId = null;
+  } else if (!uncertainGrinder && grinder?.connected && grinder.state === "idle" && !grinder.busy && !command) {
+    s.grinderOperationPending = false;
+    s.grinderIdleDeviceId = grinder.deviceId ?? null;
+  }
   if (!mayMove && !uncertainGrinder && (!s.grinderOperationPending || (grinder?.connected && grinder.state === "idle"))) {
     s.grinderProtectionShown = false;
     window.thisCupGrinderPanel?.closeProtection();
   }
-  if (ambientState && confirmedMotion && !s.grinderProtectionShown && window.thisCupGrinderPanel) {
-    s.grinderProtectionShown = true;
-    window.thisCupGrinderPanel.openProtection();
+  if (ambientState && confirmedMotion && !s.grinderProtectionShown && !s.grinderProtectionOpening && window.thisCupGrinderPanel) {
+    s.grinderProtectionOpening = true;
+    try {
+      window.thisCupGrinderPanel.openProtection();
+      s.grinderProtectionShown = Boolean($("grinderHost")?.childElementCount);
+    } finally { s.grinderProtectionOpening = false; }
   }
+  $("grinderHost")?.classList.toggle("protect-motion", Boolean(s.grinderProtectionShown));
   // A checking notification cannot end an operation. Keep the mounted panel
   // in front until confirmed idle, or restore the ambient screen on manual Back.
   if (ambientState && s.grinderProtectionShown && $("grinderHost")?.childElementCount) {
@@ -3645,6 +3669,9 @@ async function connectScale(id, disconnect) {
   if (!active()) return;
   const auxiliary = () => owner.snapshot.devices.some(d => d.id === id && d.connectionRole === "auxiliary");
   if (owner.connection.deviceStreamConnected === false || scaleIsConnecting(owner) || auxiliary()) { renderScaleNativeStatus(); return; }
+  let revision = $("scalePanelMessage").scaleMessageRevision;
+  const ownsMessage = () => owner === client && s.modal === "scaleDialog" &&
+    $("scalePanelMessage").scaleMessageRevision === revision;
   s.scaleBusy = true;
   renderScalePanel();
   try {
@@ -3655,11 +3682,11 @@ async function connectScale(id, disconnect) {
   } catch (error) {
     if (owner !== client || s.modal !== "scaleDialog") return;
     if (error.status === 409) {
-      setScalePanelMessage(s.language === "zh" ? "Decaid 未接纳本次请求，请查看当前设备状态。" : "Decaid did not accept this request. Check the current device status.", {source:owner.baseUrl, id, disconnect});
+      if (ownsMessage()) revision = setScalePanelMessage(s.language === "zh" ? "Decaid 未接纳本次请求，请查看当前设备状态。" : "Decaid did not accept this request. Check the current device status.", {source:owner.baseUrl, id, disconnect});
       try { const devices = await owner.refreshDevices(); if (active()) { s.devices = devices; renderScaleNativeStatus(); } }
-      catch (readError) { if (active()) setScalePanelMessage(explainError(readError)); }
+      catch (readError) { if (active() && ownsMessage()) setScalePanelMessage(explainError(readError)); }
     } else {
-      setScalePanelMessage(explainError(error), {source:owner.baseUrl, id, disconnect});
+      if (ownsMessage()) setScalePanelMessage(explainError(error), {source:owner.baseUrl, id, disconnect});
     }
   } finally {
     if (owner === client) {
@@ -3696,13 +3723,14 @@ async function scaleTimer(action) {
     return;
   const owner = client;
   s.scaleTimerBusy = true;
-  setScalePanelMessage(t("loading"));
+  const revision = setScalePanelMessage(t("loading"));
+  const ownsMessage = () => owner === client && $("scalePanelMessage").scaleMessageRevision === revision;
   renderDevicesAndAmbient();
   try {
     await owner.put(`/scale/timer/${action}`);
-    if (owner === client) setScalePanelMessage(t("timerCommandSent"));
+    if (ownsMessage()) setScalePanelMessage(t("timerCommandSent"));
   } catch (error) {
-    if (owner === client) setScalePanelMessage(explainError(error));
+    if (ownsMessage()) setScalePanelMessage(explainError(error));
   } finally {
     if (owner === client) {
       s.scaleTimerBusy = false;

@@ -558,3 +558,27 @@ test('flavor picker waits for the current shot feedback load so old flavors cann
  assert.equal(f.get('ceramicFlavors').disabled,false);f.get('ceramicFlavors').onclick();assert.deepEqual([...f.flavorOptions.values],['Stone fruit','Chocolate']);
  assert.equal(f.calls.some(c=>['post','put','command'].includes(c[0])),false);
 });
+
+for(const status of [409,500])test('late scale '+status+' cannot replace a newer timer notice after reopening',async()=>{
+ const f=scaleFixture();f.context.openDialog('scaleDialog');
+ const first=f.context.connectScale('scale-a',false);await flush();
+ f.context.closeDialog();const reopened=f.context.openScales();
+ resolveOpen(f,0,[connectedScale('other'),disconnectedScale('scale-a')]);await reopened;
+ f.state.connection={scaleConnected:true,scaleStale:false};
+ const timer=f.context.scaleTimer('start');f.writes[1].reject(Error('timer failed'));await timer;
+ f.writes[0].reject(Object.assign(Error('old connect error'),{status}));await flush();
+ assert.equal(f.reads.length,status===409?3:2);
+ if(status===409)f.reads[2].resolve([connectedScale('other')]);
+ await first;
+ assert.equal(f.get('scalePanelMessage').textContent,'timer failed');
+ assert.equal(f.writes.length,2);
+});
+test('a late timer error cannot replace a newer panel error',async()=>{
+ const f=scaleFixture();f.context.openDialog('scaleDialog');
+ f.state.connection={scaleConnected:true,scaleStale:false};
+ const timer=f.context.scaleTimer('reset');
+ f.context.setScalePanelMessage('newer error');
+ f.writes[0].reject(Error('old timer error'));await timer;
+ assert.equal(f.get('scalePanelMessage').textContent,'newer error');
+ assert.equal(f.state.scaleTimerBusy,false);
+});

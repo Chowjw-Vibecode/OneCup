@@ -18,7 +18,7 @@ export function pitcherLifecycle(){
 export function mountSteamPitcher(api){
  let lifecycle=pitcherLifecycle(),owner=api.client,ownerBase=api.client?.base||api.client?.baseUrl;
  const overlay=document.createElement('div');overlay.className='steam-pitcher-overlay';overlay.hidden=true;
- overlay.innerHTML='<section class="steam-pitcher-panel" role="dialog" aria-modal="true" aria-labelledby="steamPitcherTitle"><img src="./assets/ceramic/steam-pitcher-approved.png" alt=""><div class="steam-pitcher-actions"><button class="steam-pitcher-back" type="button"></button><button class="steam-pitcher-stop" type="button"></button></div><h2 id="steamPitcherTitle"></h2></section>';
+ overlay.innerHTML='<section class="steam-pitcher-panel" role="dialog" aria-modal="true" aria-labelledby="steamPitcherTitle"><img src="./assets/ceramic/steam-pitcher-approved.png?v=0.2.47" alt=""><div class="steam-pitcher-actions"><button class="steam-pitcher-back" type="button"></button><button class="steam-pitcher-stop" type="button"></button></div><h2 id="steamPitcherTitle"></h2></section>';
  document.body.append(overlay);
  const back=overlay.querySelector('.steam-pitcher-back'),stop=overlay.querySelector('.steam-pitcher-stop'),title=overlay.querySelector('h2');
  let stopping=false,fresh=false;

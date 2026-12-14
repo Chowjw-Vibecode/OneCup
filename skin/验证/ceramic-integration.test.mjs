@@ -498,3 +498,66 @@ test('pairing help notice re-translates on language switch and clears when auto-
  assert.equal(f.context.$('skinPairHelp').textContent,'');
  assert.equal(f.s.skinPairNotice,null);
 });
+
+test('timeline drops stale samples on disconnect, stream loss and primary handoff',()=>{
+ const f=appFixture(['alignedScale']), owner=f.context.client;
+ owner.lastPrimaryScaleId='A';
+ owner.connection={scaleConnected:true,scaleStreamConnected:true,scaleStale:false};
+ const t=Date.parse('2026-12-01T00:00:00Z');
+ const at=(ms,weight)=>({timestamp:new Date(t+ms).toISOString(),weight,weightFlow:2});
+ assert.equal(f.context.alignedScale(at(0,16),t).weight,16);
+ owner.connection.scaleConnected=false;
+ assert.equal(f.context.alignedScale(null,t+5),null);
+ owner.connection.scaleConnected=true;
+ assert.equal(f.context.alignedScale(at(30,11),t+20),null);
+ assert.equal(f.context.alignedScale(at(30,11),t+40).weight,11);
+ owner.lastPrimaryScaleId='B';
+ assert.equal(f.context.alignedScale(at(80,25),t+50),null);
+ owner.connection.scaleStreamConnected=false;
+ assert.equal(f.context.alignedScale(at(80,25),t+90),null);
+ owner.connection.scaleStreamConnected=true;
+ assert.equal(f.context.alignedScale(at(105,23),t+100),null);
+ owner.connection.scaleStale=true;
+ assert.equal(f.context.alignedScale(at(105,23),t+110),null);
+ assert.equal(f.s.scaleSamples.length,0);
+});
+
+test('only a previously idle grinder can disconnect without blocking updates',()=>{
+ const f=appFixture(['skinUpdateContext','renderDevicesAndAmbient','scheduleAmbientRotation']);
+ Object.assign(f.context,{location:{href:'http://localhost:25123/'},dirty:()=>false,renderScaleTimer(){}});
+ f.context.window.ceramicUI={canAutoUpdate:()=>true};
+ const grinder=f.context.client.grinder={};
+ function report(patch){
+   grinder.cachedState={available:true,connected:true,state:'idle',deviceId:'A',observation:'ready',busy:false,...patch};
+   f.context.renderDevicesAndAmbient();
+   return f.context.skinUpdateContext().canInstall;
+ }
+ const absent={available:false,connected:false,state:'unavailable',observation:'unavailable',observationReason:'plugin_missing'};
+ const disconnected={connected:false,state:'unknown',observation:'unknown',observationReason:'device_disconnected'};
+ assert.equal(report(absent),true);
+ assert.equal(report({}),true);
+ assert.equal(report(disconnected),true);
+ assert.equal(report({...disconnected,deviceId:'B'}),false);
+ assert.equal(report({...disconnected,observationReason:'read_failed'}),false);
+ assert.equal(report({state:'grinding',busy:true}),false);
+ assert.equal(report(absent),false);
+ assert.equal(report(disconnected),false);
+ assert.equal(report({}),true);
+ assert.equal(report({phase:'adjusting',state:'unknown',observation:'unknown'}),false);
+ assert.equal(report(absent),false);
+});
+
+test('failed motion panel mount can retry, success keeps Stop above overlays and Back is respected',()=>{
+ const f=appFixture(['renderDevicesAndAmbient','scheduleAmbientRotation']);
+ f.context.store={get:(_key,fallback)=>fallback};f.context.renderScaleTimer=()=>{};
+ const host=f.get('grinderHost');let attempts=0;
+ f.s.snapshot.machine.state.state='sleeping';
+ f.context.client.grinder={cachedState:{connected:true,state:'grinding',observation:'ready',busy:true}};
+ const render=f.context.renderDevicesAndAmbient;
+ f.context.window.thisCupGrinderPanel={openProtection(){if(++attempts===1)return;render();host.childElementCount=1;},closeProtection(){}};
+ render();assert.equal(f.s.grinderProtectionShown,false);
+ render();assert.equal(attempts,2);assert.equal(host.classList.contains('protect-motion'),true);
+ host.childElementCount=0;render();assert.equal(attempts,2);
+ f.context.client.grinder.cachedState={connected:true,state:'idle',observation:'ready'};
+ render();assert.equal(host.classList.contains('protect-motion'),false);
+});

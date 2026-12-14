@@ -338,3 +338,66 @@ test('an expired pairing challenge retries shortly instead of misreporting pairi
  assert.equal(JSON.parse(rejected.values.get(UPDATE_STORAGE_KEY)).pending,null);
  rejected.updater.dispose();
 });
+
+const native092='875b7a6adc6ec11bcb0afa7113efc605fedc7861';
+const downloadError="Couldn't install the skin. The service refused access. Check repository access or try again later.";
+const pendingMirror={apiOrigin:'http://127.0.0.1:8080',version:'0.2.45',attempt:'attempt_A',url:'https://gitee.com/chowjw/OneCup/releases/download/v0.2.45/onecup-0.2.45.zip'};
+const savedUpdate=(pending,enabled=true)=>JSON.stringify({enabled,pending,nextCheck:9_000_000});
+
+test('a recovered audited mirror failure after reopening permits only a same-version fallback',async()=>{
+ const values=new Map([[UPDATE_STORAGE_KEY,savedUpdate(pendingMirror)]]);
+ let reads=0;
+ const f=fixture({values,currentVersion:'0.2.44',installed:'0.2.44',
+  readReceipt:async(_ctx,id)=>{assert.equal(id,pendingMirror.attempt);if(++reads===1)throw Error('offline');return {state:'finished',status:500,error:downloadError};},
+  fetch:async()=>({ok:true,json:async()=>[release('0.2.45'),release('0.2.46')]}),
+  install:async({setInstalled})=>setInstalled('0.2.45')});
+ f.context.nativeCommit=native092;f.updater.start();await f.advance(60_000);
+ assert.equal(f.updater.status.phase,'awaiting_confirmation');assert.equal(f.checks,0);
+ await f.advance(60_000);
+ assert.equal(f.updater.status.phase,'available');assert.equal(f.updater.status.fallback,true);
+ assert.equal(JSON.parse(values.get(UPDATE_STORAGE_KEY)).pending,null);
+ await f.advance(30_000);
+ assert.deepEqual(f.calls.filter(c=>c[0]==='post').map(c=>c[2].url),[release('0.2.45').assets[0].browser_download_url]);
+ assert.equal(f.reloads,1);f.updater.dispose();
+});
+
+test('recovered failures respect opt-out and cannot release an ambiguous installation',async()=>{
+ for(const [enabled,build,error,phase] of [[false,native092,downloadError,'disabled'],[true,'other',downloadError,'awaiting_confirmation'],[true,native092,'copy failure','awaiting_confirmation']]){
+  const values=new Map([[UPDATE_STORAGE_KEY,savedUpdate(pendingMirror,enabled)]]);
+  const f=fixture({values,readReceipt:async()=>({state:'finished',status:500,error})});
+  f.context.nativeCommit=build;f.updater.start();await f.advance(120_000);
+  assert.equal(f.updater.status.phase,phase);assert.equal(f.checks,0);assert.equal(f.calls.some(c=>c[0]==='post'),false);
+  assert.deepEqual(JSON.parse(values.get(UPDATE_STORAGE_KEY)).pending,enabled?pendingMirror:null);f.updater.dispose();
+ }
+});
+
+test('a stale preferences page neither removes nor resurrects a shared reservation',async()=>{
+ const values=new Map([[UPDATE_STORAGE_KEY,savedUpdate(null)]]);
+ const f=fixture({values});f.updater.start();
+ values.set(UPDATE_STORAGE_KEY,savedUpdate(pendingMirror));
+ f.updater.setEnabled(false);
+ assert.equal(values.get(UPDATE_STORAGE_KEY),savedUpdate(pendingMirror,false));
+ values.set(UPDATE_STORAGE_KEY,savedUpdate(null,false));
+ f.updater.setEnabled(true);
+ assert.equal(JSON.parse(values.get(UPDATE_STORAGE_KEY)).pending,null);
+ f.updater.dispose();
+});
+
+test('an old result cannot release a different attempt for the same URL and version',async()=>{
+ for(const outcome of ['download','pairing','installed','late']){
+  const replacement={...pendingMirror,attempt:'attempt_B'};
+  const f=fixture({currentVersion:'0.2.44',installed:'0.2.44',
+   fetch:async()=>({ok:true,json:async()=>[mirrorRelease('0.2.45')]}),
+   prepareInstall:async()=>Object.assign(async()=>{
+    if(outcome==='late')throw Error('offline');
+    f.values.set(UPDATE_STORAGE_KEY,savedUpdate(replacement));
+    if(outcome==='installed'){f.setInstalled('0.2.45');return;}
+    throw Object.assign(Error('failed'),{status:outcome==='download'?500:403,details:{error:downloadError}});
+   },{attempt:pendingMirror.attempt}),
+   readReceipt:async()=>{if(outcome==='late')f.values.set(UPDATE_STORAGE_KEY,savedUpdate(replacement));return {state:'finished',status:500,error:downloadError};}});
+  f.context.nativeCommit=native092;f.updater.start();f.updater.setChinaMirrorEnabled(true);f.updater.setEnabled(true);
+  await f.advance(60_000);
+  assert.equal(f.reloads,0);assert.equal(f.checks,1);assert.equal(f.updater.status.phase,'awaiting_confirmation');
+  assert.deepEqual(JSON.parse(f.values.get(UPDATE_STORAGE_KEY)).pending,replacement);f.updater.dispose();
+ }
+});

@@ -280,3 +280,7 @@ html:lang(en) .gp-dialog .gp-run-actions:has(> .gp-stop:not([hidden])) > [data-g
   overflow-wrap: normal;
   padding-inline: .7cqw;
 }
+
+/* Above the flavor wheel (20000) only while the motion guard is active. */
+#grinderHost.protect-motion > .gp-overlay { z-index: 20001; }
+:root[data-theme="dark"] .gp-error-modal p { color: #ffb7a5; }
