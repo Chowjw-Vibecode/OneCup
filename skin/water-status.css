@@ -7,7 +7,16 @@
 }
 .dialog-header > onecup-water { margin-inline-start: auto; }
 .dialog-header > onecup-water + .close-button { margin-inline-start: -10px; }
-:is(.ceramic-adjust-dialog, .ceramic-steam-dialog) > .dialog-header > onecup-water {
+/* Steam status and water share the space between the centered title and Close. */
+.ceramic-steam-dialog > .dialog-header {
+  justify-content: flex-end;
+  padding-inline: 56% calc(3vw + 48px);
+  gap: clamp(6px, .9vw, 14px);
+}
+.ceramic-steam-dialog > .dialog-header > onecup-water { margin-inline-start: 0; }
+#ceramicSteamState { min-width: 0; max-inline-size: 13em; line-height: 1.2; text-wrap: balance; }
+#ceramicSteamState::before { flex: none; }
+.ceramic-adjust-dialog > .dialog-header > onecup-water {
   position: absolute;
   right: calc(3vw + 48px);
   top: 50%;

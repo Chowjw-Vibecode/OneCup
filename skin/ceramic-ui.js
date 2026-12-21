@@ -1,40 +1,61 @@
-import {beanSnapshot} from './cup-telemetry.js?v=0.2.47';
-import {openFlavorWheel} from './flavor-wheel.js?v=0.2.47';
-import {mountSteamPitcher} from './steam-pitcher.js?v=0.2.47';
-import {stageLabel} from './stage-labels.js?v=0.2.47';
-import {guardDismissClick} from './dismiss-guard.js?v=0.2.47';
-import {mountBeans} from './beans.js?v=0.2.47';
-import {paintGauge} from './instruments.js?v=0.2.47';
-import {setGroupHeadHint} from './ghc-icons.js?v=0.2.47';
-import {mountProfileEditor} from './profile-editor.js?v=0.2.47';
+import {beanSnapshot} from './cup-telemetry.js?v=0.2.48';
+import {openFlavorWheel} from './flavor-wheel.js?v=0.2.48';
+import {mountSteamPitcher} from './steam-pitcher.js?v=0.2.48';
+import {stageLabel} from './stage-labels.js?v=0.2.48';
+import {guardDismissClick} from './dismiss-guard.js?v=0.2.48';
+import {mountBeans} from './beans.js?v=0.2.48';
+import {paintGauge} from './instruments.js?v=0.2.48';
+import {setGroupHeadHint} from './ghc-icons.js?v=0.2.48';
+import {mountProfileEditor} from './profile-editor.js?v=0.2.48';
 export function mountCeramic(api){
  const $=id=>document.getElementById(id),s=api.state;
  const pitcherPrompt=mountSteamPitcher(api);
- const copy=x=>structuredClone(x),n=v=>v==null||v===''||!Number.isFinite(Number(v))?null:Number(v),fmt=v=>n(v)===null?'—':String(Math.round(v*10)/10),ratioFmt=v=>n(v)===null?'—':String(Math.round(v*100)/100);
+ const copy=x=>structuredClone(x),n=v=>v==null||v===''||!Number.isFinite(Number(v))?null:Number(v),fmt=(v,fixed=false)=>{const value=n(v);if(value===null)return '—';const rounded=Math.round(value*10)/10;return fixed?rounded.toFixed(1):String(rounded)},ratioFmt=v=>n(v)===null?'—':String(Math.round(v*100)/100);
  const zh=()=>s.language==='zh',text=(a,b)=>zh()?a:b;
- let feedback={like:null,acid:null,sweet:null,bitter:null,note:'',flavors:[]},feedbackId=null,feedbackBaseline=null,nativeBaseline=null,pendingFeedbackStore=null,feedbackLoaded=false,feedbackDirty=false,feedbackBusy=false,feedbackClient=null,feedbackLoading=false,feedbackLoadAttempted=false,feedbackDraftOwned=false,feedbackEpoch=0,feedbackRecovering=false,steam=null,steamBase=null,steamSince=null,steamFinished=null,steamOriginKnown=false,lastReadyAt=0,adjustBefore=null,beansPanel=null,profileEditor=null,operationRevision=0;
+ let feedback={like:null,acid:null,sweet:null,bitter:null,note:'',flavors:[]},feedbackId=null,feedbackBaseline=null,nativeBaseline=null,pendingFeedbackStore=null,feedbackLoaded=false,feedbackDirty=false,feedbackBusy=false,feedbackClient=null,feedbackLoading=false,feedbackLoadAttempted=false,feedbackEpoch=0,feedbackRecovering=false,steam=null,steamBase=null,steamSince=null,steamFinished=null,steamOriginKnown=false,lastReadyAt=0,adjustBefore=null,beansPanel=null,profileEditor=null,operationRevision=0;
  const words={pressureLegend:['压力 · bar','Pressure · bar'],flowLegend:['流速 · mL/s','Flow · mL/s'],temperatureLegend:['咖啡温度 · °C','Coffee temp · °C'],cupFlowLegend:['杯流 · g/s','Cup flow · g/s'],targetLegend:['目标 / 限制','Target / limit'],dose:['粉量','Dose'],actualYield:['实际出液','Yield'],totalTime:['总时间','Total time'],ratio:['粉液比','Ratio'],setDuration:['设定时长','Duration'],steamTemperature:['蒸汽温度','Steam temp'],steamFlow:['蒸汽流量','Steam flow'],steamDuration:['设定时长','Duration'],applySteam:['应用参数','Apply settings'],startSteam:['开始蒸汽','Start steam'],coffee:['咖啡豆','Coffee beans'],adjustCup:['调整这一杯','Adjust this cup'],coffeeTemperature:['咖啡温度','Coffee temperature'],cupWeight:['杯重 · g','Cup weight · g'],elapsed:['经过时间','Elapsed'],cupFeeling:['这一杯的感受','Tasting notes'],optional:['选填','Optional'],acid:['酸','Acidity'],sweet:['甜','Sweetness'],bitter:['苦','Bitterness'],oneNote:['一句笔记','Tasting note'],saveReview:['保存评价','Save notes'],finish:['结束','Done'],repeat:['照这杯再做','Repeat this cup'],tweak:['微调这杯','Adjust next cup'],changeProfile:['换个方案','Change profile'],hotWater:['热水','Hot water'],grinding:['研磨','Grind'],settings:['设置','Settings']};
  function runtimeNotice(detail){
   document.querySelector('.ceramic-runtime-notice')?.remove();const box=document.createElement('div');box.className='ceramic-runtime-notice';box.setAttribute('role','alert');box.textContent=detail;box.style.cssText='position:fixed;top:90px;left:15%;max-width:70%;padding:12px 20px;background:#fff8ef;color:#743c20;border-radius:12px;z-index:20001;pointer-events:none';document.body.append(box);setTimeout(()=>box.remove(),10000);
  }
- function presentMessage(box){if(api.running())return false;box.style.setProperty('position','fixed','important');box.style.setProperty('inset','0','important');box.style.setProperty('z-index','20000','important');document.body.append(box);}
- function message(title,detail,retry){
+ function presentMessage(box){
+  if(api.running())return;
+  document.querySelector('.ceramic-message')?.remove();
+  box.onclose=()=>box.remove();
+  document.body.append(box);
+  box.showModal?.();
+ }
+ function message(title,detail,retry,actionLabel=text('重试','Retry')){
   if(api.running()){runtimeNotice(detail);return;}
-  document.querySelector('.ceramic-message')?.remove();const box=document.createElement('div');box.className='overlay ceramic-message';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');
+  const box=document.createElement('dialog');box.className='overlay ceramic-message';box.setAttribute('role','dialog');box.setAttribute('aria-modal','true');
   const panel=document.createElement('section');panel.className='dialog';const h=document.createElement('h2');h.textContent=title;const p=document.createElement('p');p.textContent=detail;panel.append(h,p);
   const close=document.createElement('button');close.className='button secondary';close.textContent=text('取消','Cancel');close.onclick=e=>{guardDismissClick(e);box.remove()};panel.append(close);
-  if(retry){const b=document.createElement('button');b.className='button primary';b.textContent=text('重试','Retry');b.onclick=()=>{box.remove();retry()};panel.append(b)}box.append(panel);presentMessage(box);close.focus();
+  if(retry){const b=document.createElement('button');b.className='button primary';b.textContent=actionLabel;b.onclick=()=>{box.remove();retry()};panel.append(b)}box.append(panel);presentMessage(box);close.focus();
  }
  function error(e,retry){let detail=api.explainError?.(e)||e.message||String(e);if(!zh()&&/[\u3400-\u9fff]/u.test(detail))detail='The action could not be completed. Please try again.';message(text('操作未完成','Action not completed'),detail,retry)}
  function feedbackDraftKey(id=s.runId,client=api.client){return 'thiscup.tastingDraft:'+JSON.stringify([String(client?.base||client?.baseUrl||location.search),id])}
  function feedbackEditable(){return Boolean(s.runId&&feedbackId===s.runId&&feedbackClient===api.client)}
- function changedFeedback(){feedbackDirty=true;feedbackDraftOwned=true;renderFeedback()}
+ const editedFields=new Set();
+ let savedFeedback=null;
+ function changedFeedback(field){editedFields.add(field);feedbackDirty=true;renderFeedback()}
+ function discardFeedback(){
+  feedback=copy(savedFeedback);editedFields.clear();feedbackDirty=false;
+  $('ceramicNote').value=feedback.note||'';
+  try{sessionStorage.removeItem(feedbackDraftKey())}catch{}
+  renderFeedback();
+ }
+ const defaultBean=workflow=>{
+  const context=workflow?.context;
+  return context?.coffeeName?{id:context.extras?.thisCupBeanId??null,name:context.coffeeName}:null;
+ };
  function loadFeedback(readHistory=true){
   const id=s.runId,client=api.client;
   if(feedbackId!==id||feedbackClient!==client){
-   feedbackEpoch++;feedbackId=id;feedbackClient=client;feedbackBusy=false;feedbackLoaded=false;feedbackLoading=false;feedbackLoadAttempted=false;feedbackDirty=false;feedbackDraftOwned=false;feedbackBaseline=null;nativeBaseline=null;pendingFeedbackStore=null;
-   feedback={like:null,acid:null,sweet:null,bitter:null,note:'',flavors:[],bean:s.runWorkflow?.context?.coffeeName?{id:s.runWorkflow.context.extras?.thisCupBeanId??null,name:s.runWorkflow.context.coffeeName}:null};
-   try{const draft=id?JSON.parse(sessionStorage.getItem(feedbackDraftKey(id,client))||'null'):null;if(draft?.shotId===id&&draft?.localDraft===true){feedback={...feedback,...draft.feedback};feedbackDraftOwned=true}}catch{}
+   feedbackEpoch++;feedbackId=id;feedbackClient=client;feedbackBusy=false;feedbackLoaded=false;feedbackLoading=false;feedbackLoadAttempted=false;feedbackDirty=false;editedFields.clear();feedbackBaseline=null;nativeBaseline=null;pendingFeedbackStore=null;
+   feedback={like:null,acid:null,sweet:null,bitter:null,note:'',flavors:[],bean:defaultBean(s.runWorkflow)};
+   savedFeedback=copy(feedback);
+   try{const draft=id?JSON.parse(sessionStorage.getItem(feedbackDraftKey(id,client))||'null'):null;if(draft?.shotId===id&&draft?.localDraft===true){// Older drafts have no edit mask. Only restore non-default values from those.
+    const fields=Array.isArray(draft.edited)?draft.edited:Object.keys(feedback).filter(k=>JSON.stringify(draft.feedback?.[k])!==JSON.stringify(feedback[k]));
+    for(const k of fields)if(Object.hasOwn(feedback,k)&&Object.hasOwn(draft.feedback,k)){feedback[k]=draft.feedback[k];editedFields.add(k)}}}catch{}
    $('ceramicNote').value=feedback.note||'';
   }
   // An aborted/preheat-only run has no history record. Its tasting controls
@@ -44,15 +65,21 @@ export function mountCeramic(api){
   Promise.all([client.get(`/store/thiscup/tasting-${encodeURIComponent(id)}`),Promise.resolve(copy(s.lastShot))]).then(([r,shot])=>{
    if(epoch!==feedbackEpoch||feedbackId!==id||s.runId!==id||client!==api.client)return;
    feedbackBaseline=copy(r??null);nativeBaseline=copy(shot.annotations??{});
-   // A delayed store response must never overwrite edits or a saved draft.
-   if(!feedbackDraftOwned){if(r&&r.shotId===id)feedback={...feedback,...r};feedback.note=nativeBaseline.espressoNotes??feedback.note;feedback.like=nativeBaseline.enjoyment==null?feedback.like:nativeBaseline.enjoyment>=8?'like':nativeBaseline.enjoyment>=4?'neutral':'dislike';$('ceramicNote').value=feedback.note||'';}
-   else feedbackDirty=true;
-   feedbackLoaded=true;feedbackLoading=false;renderFeedback();
+   // Merge by edited field, including intentional nulls, empty notes and empty flavors.
+   if(shot.workflow)savedFeedback.bean=defaultBean(shot.workflow);
+   if(r?.shotId===id)savedFeedback={...savedFeedback,...r};
+   savedFeedback.note=nativeBaseline.espressoNotes??savedFeedback.note;
+   if(nativeBaseline.enjoyment!=null)savedFeedback.like=nativeBaseline.enjoyment>=8?'like':nativeBaseline.enjoyment>=4?'neutral':'dislike';
+   const merged=copy(savedFeedback);
+   for(const field of editedFields)merged[field]=feedback[field];
+   feedback=merged;feedbackDirty=editedFields.size>0;
+   if(!editedFields.has('note'))$('ceramicNote').value=feedback.note||'';
+   feedbackLoaded=true;feedbackLoading=false;render();
   }).catch(e=>{if(epoch===feedbackEpoch&&feedbackId===id&&s.runId===id&&client===api.client){feedbackLoading=false;renderFeedback();error(e,()=>{feedbackLoadAttempted=false;loadFeedback()})}});
  }
  function renderFeedback(){
   if(flavorPanel&&feedbackLoading){flavorPanel.close();flavorPanel=null;flavorContext=null;}
-  const inventory=$('ceramicRetryInventory');if(inventory){inventory.hidden=!(s.inventorySync?.id===s.runId&&s.inventorySync.client===api.client&&s.inventorySync.status==='error');inventory.textContent=text('重试扣豆','Retry inventory');inventory.disabled=api.running();}
+  const inventory=$('ceramicRetryInventory');if(inventory){inventory.hidden=!(s.inventorySync?.status==='error'&&s.inventorySync.id===s.runId&&s.inventorySync.client===api.client);inventory.textContent=text('重试扣豆','Retry inventory');inventory.disabled=api.running();}
 
   const retry=$('ceramicRetryShot');if(retry){retry.hidden=Boolean(feedbackLoaded||!s.runId||!api.retryFinishedShot);retry.disabled=feedbackRecovering||feedbackBusy||feedbackLoading||s.loadingFinishedId===s.runId;retry.textContent=text(retry.disabled?'读取中…':'重新读取记录',retry.disabled?'Loading…':'Reload shot');}
 
@@ -64,41 +91,79 @@ export function mountCeramic(api){
   document.querySelectorAll('[data-ceramic-like]').forEach((b,i)=>{b.classList.toggle('selected',feedback.like===b.dataset.ceramicLike);b.setAttribute('aria-pressed',String(feedback.like===b.dataset.ceramicLike));b.textContent=text(['喜欢','还好','不喜欢'][i],['Loved it','Okay','Not for me'][i])});
   for(const key of ['acid','sweet','bitter']){let el=$('ceramic'+key[0].toUpperCase()+key.slice(1));el.value=feedback[key]??3;el.classList.toggle('unset',feedback[key]===null);el.title=feedback[key]===null?text('未记录','Not rated'):String(feedback[key]);el.setAttribute('aria-valuetext',el.title);const labels={acid:['酸','Acidity'],sweet:['甜','Sweetness'],bitter:['苦','Bitterness']},label=text(...labels[key]);el.setAttribute('aria-label',label);document.querySelector(`[data-ceramic-clear="${key}"]`).setAttribute('aria-label',text('清除'+label+'记录','Clear '+label.toLowerCase()+' rating'));el.parentElement.querySelectorAll('small').forEach((e,i)=>e.textContent=text(i?'强':'弱',i?'High':'Low'));}
   $('ceramicSaveTaste').disabled=!feedbackEditable()||feedbackBusy||!feedbackDirty;
-  $('ceramicSaveTaste').textContent=feedbackLoaded?text('保存评价','Save notes'):text('保存本地草稿','Save local draft');
-  $('ceramicSaveTaste').title=feedbackLoaded?'':text('本杯尚无历史记录，草稿仅保存在当前浏览器标签页','No history record yet. This draft stays in this browser tab.');
+  const saved=feedbackLoaded&&!feedbackDirty&&feedbackBaseline?.shotId===feedbackId;
+  $('ceramicSaveTaste').textContent=!s.runId?text('暂无杯次记录','No shot record')
+   :!feedbackLoaded?text('保存本地草稿','Save local draft')
+   :saved?text('评价已保存','Notes saved'):text('保存评价','Save notes');
+  $('ceramicSaveTaste').title=feedbackLoaded||!s.runId?'':text('本杯尚无历史记录，草稿仅保存在当前浏览器标签页','No history record yet. This draft stays in this browser tab.');
  }
- async function saveFeedback(){if(!feedbackEditable()||feedbackBusy)return false;feedbackBusy=true;renderFeedback();const id=s.runId,client=api.client,original=JSON.stringify(feedback),payload={...copy(feedback),shotId:id,bean:feedback.bean??null};try{
+ async function saveFeedback(){if(!feedbackEditable()||feedbackBusy)return false;feedbackBusy=true;renderFeedback();
+  const id=s.runId,client=api.client,epoch=feedbackEpoch;
+  const sameService=()=>client===api.client||Boolean(client.baseUrl&&client.baseUrl===api.client?.baseUrl);
+  const current=()=>epoch===feedbackEpoch&&feedbackId===id&&s.runId===id&&feedbackClient===client&&api.client===client;
+  s.reviewWrites=(s.reviewWrites??0)+1;
+  const original=JSON.stringify(feedback),payload={...copy(feedback),shotId:id,bean:feedback.bean??null};try{
   if(!feedbackLoaded||s.lastShot?.id!==id){
-   const key=feedbackDraftKey(id,client),draft=JSON.stringify({shotId:id,localDraft:true,feedback:copy(feedback)});
+   const key=feedbackDraftKey(id,client),draft=JSON.stringify({shotId:id,localDraft:true,edited:[...editedFields],feedback:copy(feedback)});
    sessionStorage.setItem(key,draft);if(sessionStorage.getItem(key)!==draft)throw Error(text('本地草稿未能保存','The local draft could not be saved'));
-   feedbackDirty=false;feedbackDraftOwned=true;api.notice(text('草稿已保存在本页，尚未写入历史记录','Draft saved in this tab; not saved to shot history'));return true;
+   feedbackDirty=false;api.notice(text('草稿已保存在本页，尚未写入历史记录','Draft saved in this tab; not saved to shot history'));return true;
   }
-  const path=`/store/thiscup/tasting-${encodeURIComponent(id)}`,current=()=>feedbackId===id&&s.runId===id&&feedbackClient===client&&api.client===client;
+  const path=`/store/thiscup/tasting-${encodeURIComponent(id)}`;
   const [latest,shotBefore]=await Promise.all([client.get(path),client.shot(id)]);
   if(!current())return false;
+  if(shotBefore?.id!==id)throw Error(text('杯次不符，请重新读取','Shot changed. Reload before saving.'));
   if(pendingFeedbackStore&&JSON.stringify(latest??null)===JSON.stringify(pendingFeedbackStore))feedbackBaseline=copy(latest);
   if(JSON.stringify(latest??null)!==JSON.stringify(feedbackBaseline))throw Error(text('评价已在其他页面修改，请重新打开这一杯后保存','These notes changed elsewhere. Reopen this shot before saving.'));
   const oldNote=nativeBaseline?.espressoNotes??'',oldEnjoy=nativeBaseline?.enjoyment??null;
   const originalLike=oldEnjoy==null?(feedbackBaseline?.like??null):oldEnjoy>=8?'like':oldEnjoy>=4?'neutral':'dislike';
-  const noteChanged=payload.note!==oldNote,likeChanged=payload.like!==originalLike,annotations=shotBefore.annotations??{};
+  const noteChanged=editedFields.has('note')&&payload.note!==oldNote,likeChanged=editedFields.has('like')&&payload.like!==originalLike,annotations=shotBefore.annotations??{};
   const intendedEnjoy=payload.like===null?null:{like:10,neutral:5,dislike:0}[payload.like];
   if(noteChanged&&(annotations.espressoNotes??'')!==oldNote&&(annotations.espressoNotes??'')!==payload.note||likeChanged&&(annotations.enjoyment??null)!==oldEnjoy&&(annotations.enjoyment??null)!==intendedEnjoy)throw Error(text('历史评价已更新，请重新打开这一杯后保存','This shot’s notes changed elsewhere. Reopen it before saving.'));
-  const patch={};if(noteChanged){if((annotations.espressoNotes??'')!==payload.note)patch.espressoNotes=payload.note;}else payload.note=annotations.espressoNotes??'';
+  const patch={};if(noteChanged){if((annotations.espressoNotes??'')!==payload.note)patch.espressoNotes=payload.note;}else payload.note=annotations.espressoNotes??payload.note;
   if(likeChanged){if((annotations.enjoyment??null)!==intendedEnjoy)patch.enjoyment=intendedEnjoy;}
-  else {const v=annotations.enjoyment;payload.like=v==null?null:v>=8?'like':v>=4?'neutral':'dislike';}
+  else {const v=annotations.enjoyment;payload.like=v==null?payload.like:v>=8?'like':v>=4?'neutral':'dislike';}
   if(Object.keys(patch).length)await client.put(`/shots/${encodeURIComponent(id)}`,{annotations:patch});
-  const shot=await client.shot(id);if(!current())return false;if(Object.entries(patch).some(([k,v])=>(shot.annotations?.[k]??null)!==v))throw Error(text('历史笔记未确认','History note was not confirmed'));
+  const shot=await client.shot(id);if(!current())return false;if(shot?.id!==id||Object.entries(patch).some(([k,v])=>(shot.annotations?.[k]??null)!==v))throw Error(text('历史笔记未确认','History note was not confirmed'));
   // The native annotation write may succeed even if the following store write fails.
   // Advance its baseline after readback so retrying does not conflict with our own write.
   if(feedbackId===id&&api.client===client)nativeBaseline=copy(shot.annotations??{});
+  if(Object.hasOwn(patch,'espressoNotes'))savedFeedback.note=payload.note;
+  if(Object.hasOwn(patch,'enjoyment'))savedFeedback.like=payload.like;
   pendingFeedbackStore=copy(payload);
   await client.post(path,payload);
-  const read=await client.get(path);if(!current())return false;if(JSON.stringify(read)!==JSON.stringify(payload))throw Error(text('读回不一致，评价尚未确认保存','Notes could not be verified'));
-  void api.onAssessmentSaved?.(shot,read,client);
-  if(feedbackId===id&&api.client===client){feedbackBaseline=copy(read);nativeBaseline=copy(shot.annotations??{});pendingFeedbackStore=null;}
-  if(feedbackId===id&&s.runId===id&&api.client===client&&JSON.stringify(feedback)===original){feedback=copy(payload);$('ceramicNote').value=feedback.note;feedbackDirty=false;feedbackDraftOwned=false;try{sessionStorage.removeItem(feedbackDraftKey(id,client))}catch{}api.notice(text('评价已保存','Notes saved'));}return true;
- }catch(e){if(feedbackId===id&&s.runId===id&&feedbackClient===client&&api.client===client)error(e);return false}finally{if(feedbackId===id&&feedbackClient===client&&api.client===client){feedbackBusy=false;renderFeedback()}}}
- function leave(next){if(feedbackBusy||api.running())return;const revision=operationRevision,id=s.runId,client=api.client;if(!feedbackDirty){next();return}const box=document.createElement('div');box.className='overlay ceramic-message';box.innerHTML=`<section class="dialog"><h2>${text('保存这一杯的感受？','Save your tasting notes?')}</h2><div class="dialog-footer"><button class="button secondary" data-choice="cancel">${text('返回','Back')}</button><button class="button secondary" data-choice="discard">${text('不保存','Discard')}</button><button class="button primary" data-choice="save">${text('保存','Save')}</button></div></section>`;presentMessage(box);let choosing=false;box.onclick=async e=>{const c=e.target.dataset.choice;if(!c||choosing)return;choosing=true;guardDismissClick(e);if(c==='cancel')box.remove();else if(c==='discard'){feedbackDirty=false;box.remove();next()}else if(await saveFeedback()){box.remove();if(operationRevision===revision&&s.runId===id&&api.client===client&&!api.running())next()}else choosing=false};}
+  if(!sameService())return false;
+  const read=await api.client.get(path);
+  if(!sameService())return false;
+  if(JSON.stringify(read)!==JSON.stringify(payload))throw Error(text('读回不一致，评价尚未确认保存','Notes could not be verified'));
+  void api.onAssessmentSaved?.(shot,read,api.client);
+  if(!current())return false;
+  feedbackBaseline=copy(read);savedFeedback=copy(payload);nativeBaseline=copy(shot.annotations??{});pendingFeedbackStore=null;
+  if(JSON.stringify(feedback)===original){feedback=copy(payload);$('ceramicNote').value=feedback.note;feedbackDirty=false;editedFields.clear();try{sessionStorage.removeItem(feedbackDraftKey(id,client))}catch{}}return true;
+ }catch(e){if(current())error(e);return false}finally{
+  s.reviewWrites--;
+  if(current()){feedbackBusy=false;renderFeedback()}
+ }}
+ function leave(next){
+  if(feedbackBusy||api.running())return;
+  const revision=operationRevision,id=s.runId,client=api.client;
+  if(!feedbackDirty){next();return}
+  const box=document.createElement('dialog');box.className='overlay ceramic-message';box.innerHTML=`<section class="dialog"><h2>${text('保存这一杯的感受？','Save your tasting notes?')}</h2><div class="dialog-footer"><button class="button secondary" data-choice="cancel">${text('返回','Back')}</button><button class="button secondary" data-choice="discard">${text('不保存','Discard')}</button><button class="button primary" data-choice="save">${text('保存','Save')}</button></div></section>`;
+  let choosing=false;
+  box.addEventListener('cancel',e=>{if(choosing)e.preventDefault()});
+  box.onclick=async e=>{
+   const c=e.target.dataset.choice;if(!c||choosing)return;
+   choosing=true;guardDismissClick(e);
+   if(c==='cancel')box.remove();
+   else if(c==='discard'){
+    box.remove();
+    if(operationRevision===revision&&feedbackId===id&&s.runId===id&&api.client===client&&!api.running()){discardFeedback();next()}
+   }else if(await saveFeedback()){
+    box.remove();
+    if(operationRevision===revision&&s.runId===id&&api.client===client&&!api.running())next()
+   }else choosing=false;
+  };
+  presentMessage(box);
+ }
  async function repeat(adjust=false){if(!api.editable())return;const revision=operationRevision,id=s.runId,client=api.client;try{if(!s.runWorkflow)throw Error(text('这杯的配方尚未读到','This shot’s recipe is unavailable'));const recipe={profile:copy(s.runWorkflow.profile),context:copy(s.runWorkflow.context)};if(adjust){openAdjust(recipe);return;}const expected=await client.get('/workflow');if(operationRevision!==revision||s.runId!==id||api.client!==client||!api.editable())return;const read=await client.saveWorkflow(recipe,expected);if(operationRevision!==revision||s.runId!==id||api.client!==client||api.running())return;api.setWorkflow(read);s.mode='ready';api.render();}catch(e){error(e)}}
  function openAdjust(recipe=null){if(!api.editable())return;adjustBefore={draft:copy(s.draft),mode:s.mode,revision:s.workflowRevision};s.ceramicDraftActive=true;if(recipe){s.draft={...copy(s.workflow),...recipe};s.mode='ready';}api.openDialog('ceramicAdjustDialog')}
  $('ceramicAdjust').onclick=()=>openAdjust();
@@ -123,8 +188,25 @@ export function mountCeramic(api){
  if($('ceramicRetryInventory'))$('ceramicRetryInventory').onclick=()=>api.retryInventory?.();
  if($('ceramicRetryShot'))$('ceramicRetryShot').onclick=async()=>{if(feedbackRecovering||feedbackBusy||feedbackLoading||!feedbackEditable()||!api.retryFinishedShot)return;feedbackRecovering=true;renderFeedback();try{await api.retryFinishedShot();loadFeedback();}catch(e){error(e)}finally{feedbackRecovering=false;renderFeedback()}};
 
- document.querySelectorAll('[data-ceramic-like]').forEach(b=>b.onclick=()=>{feedback.like=feedback.like===b.dataset.ceramicLike?null:b.dataset.ceramicLike;changedFeedback()});
- for(const key of ['acid','sweet','bitter']){$('ceramic'+key[0].toUpperCase()+key.slice(1)).oninput=e=>{feedback[key]=Number(e.target.value);changedFeedback()};document.querySelector(`[data-ceramic-clear="${key}"]`).onclick=()=>{feedback[key]=null;changedFeedback()};}
+ document.querySelectorAll('[data-ceramic-like]').forEach(b=>b.onclick=()=>{feedback.like=feedback.like===b.dataset.ceramicLike?null:b.dataset.ceramicLike;changedFeedback('like')});
+ for(const key of ['acid','sweet','bitter']){
+  const slider=$('ceramic'+key[0].toUpperCase()+key.slice(1));
+  slider.oninput=e=>{feedback[key]=Number(e.target.value);changedFeedback(key)};
+  // The native range emits no input when the first tap lands at its default value.
+  const chooseDefault=e=>{if(feedback[key]===null&&!slider.disabled&&feedbackEditable())slider.oninput(e)};
+  // Android range controls can consume touch taps without synthesizing click.
+  let tap=null;
+  slider.onpointerdown=e=>{tap=e.isPrimary&&e.button===0?{id:e.pointerId,epoch:feedbackEpoch}:null};
+  slider.onpointercancel=()=>{tap=null};
+  slider.onpointerup=e=>{
+   const down=tap;tap=null;
+   if(!down||down.id!==e.pointerId||down.epoch!==feedbackEpoch)return;
+   const rect=slider.getBoundingClientRect();
+   if(e.clientX>=rect.left&&e.clientX<=rect.right&&e.clientY>=rect.top&&e.clientY<=rect.bottom)chooseDefault(e);
+  };
+  slider.onclick=chooseDefault;
+  document.querySelector(`[data-ceramic-clear="${key}"]`).onclick=()=>{feedback[key]=null;changedFeedback(key)};
+ }
  const flavorButton=document.createElement('button');flavorButton.id='ceramicFlavors';flavorButton.className='ceramic-flavors-button';
  $('ceramicNote').before(flavorButton);
  let flavorPanel=null,flavorContext=null;
@@ -134,16 +216,19 @@ export function mountCeramic(api){
   const context={id:s.runId,client:api.client,epoch:feedbackEpoch,revision:operationRevision};flavorContext=context;
   flavorPanel=openFlavorWheel({values:feedback.flavors,locale:s.language,onClose:()=>{flavorPanel=null;flavorContext=null},onConfirm:values=>{
    if(context.id!==s.runId||context.client!==api.client||context.epoch!==feedbackEpoch||context.revision!==operationRevision||feedbackBusy||!feedbackEditable()||api.running())return;
-   feedback.flavors=values;changedFeedback();render();
+   feedback.flavors=values;changedFeedback('flavors');render();
   }});
  };
- $('ceramicNote').oninput=e=>{feedback.note=e.target.value;changedFeedback()};
- $('ceramicBeans').onclick=()=>{if(api.running()||feedbackBusy)return;beansPanel=mountBeans(document.body,{client:api.client,locale:s.language,selectedId:s.mode==='finished'?feedback.bean?.id:s.workflow?.context?.extras?.thisCupBeanId??null,getScale:()=>({connected:s.connection.scaleConnected,stale:s.connection.scaleStale,weight:s.snapshot.scale?.weight,tare:()=>api.client.tare()}),onSelect:async b=>{
+ $('ceramicNote').oninput=e=>{feedback.note=e.target.value;changedFeedback('note')};
+ $('ceramicBeans').onclick=()=>{if(api.running()||feedbackBusy)return;beansPanel=mountBeans(document.body,{client:api.client,locale:s.language,selectedId:s.mode==='finished'?feedback.bean?.id:s.workflow?.context?.extras?.thisCupBeanId??null,getScale:()=>{
+   const client=api.client,live=client.connection??s.connection;
+   return {client,id:client.lastPrimaryScaleId,connected:live.scaleConnected,stale:live.scaleStale||live.scaleStreamConnected===false,weight:s.snapshot.scale?.weight,tare:check=>client.tare(check)};
+  },onSelect:async b=>{
    if(feedbackBusy)throw Error(text('评价保存中，请稍候','Notes are being saved. Please wait.'));
-   if(s.mode==='finished'){feedback.bean=b;changedFeedback()}
+   if(s.mode==='finished'){feedback.bean=b;changedFeedback('bean')}
    else {const base=await api.client.get('/workflow');const read=await api.client.saveWorkflow({context:{...base.context,coffeeName:b?.name||'',coffeeRoaster:'',extras:{...base.context?.extras,thisCupBeanId:b?.id??null,thisCupBeanSnapshot:beanSnapshot(b)}}},base);s.ceramicBean=b;api.updateAux(read)}
    api.render();
-  },onError:m=>api.notice(m,true)})};
+  }})};
  const steamKeys={temperature:'targetTemperature',flow:'flow',duration:'duration'};
  let steamPurgeValue=null,steamPurgeBusy=false,steamPurgeRevision=0,steamPurgeClient=null,steamPurgeObservedClient=null,steamPurgeObservedReady=false,steamPurgeRead=null,steamPurgePending=null;
  const steamPurgeReady=()=>s.connection.connected===true&&!s.connection.stale&&s.connection.machineConnected&&api.machineState()==='idle'&&!api.running();
@@ -205,24 +290,31 @@ export function mountCeramic(api){
   const fraction=steamOriginKnown&&elapsed!==null&&settings?.duration>0?Math.min(1,elapsed/settings.duration):0;
   $('ceramicSteamArc').style.strokeDasharray=`${fraction*100} 100`;
   $('ceramicSteamArc').style.visibility=fraction>0?'visible':'hidden';
-  $('ceramicSteamDurationNote').innerHTML=fmt(settings?.duration)+'<small>s</small>';$('ceramicSteamElapsed').innerHTML=elapsed!==null?fmt(elapsed)+'<small>s</small>':'—';
+  $('ceramicSteamDurationNote').innerHTML=fmt(settings?.duration)+'<small>s</small>';$('ceramicSteamElapsed').innerHTML=elapsed!==null?fmt(elapsed,true)+'<small>s</small>':'—';
   const elapsedLabel=$('ceramicSteamDialog').querySelector('[data-ceramic-i18n=elapsed]');if(elapsedLabel)elapsedLabel.textContent=elapsed!==null&&!steamOriginKnown?text('接入后计时','Time since connection'):text(...words.elapsed);
   $('ceramicSteamActual').textContent=text('实际 ','Actual ')+fmt(s.snapshot.machine?.steamTemperature)+' °C';
   $('ceramicSteamApply').disabled=running||s.busy||!steam||JSON.stringify(steam)===JSON.stringify(s.workflow?.steamSettings);
-  $('ceramicSteamStop').hidden=!running;
-  $('ceramicSteamApply').hidden=running;
-  $('ceramicSteamDialog').classList.toggle('is-running',running);
+  const canStop=running||s.awaiting?.action==='steam';
+  $('ceramicSteamStop').hidden=!canStop;
+  $('ceramicSteamApply').hidden=canStop;
+  $('ceramicSteamDialog').classList.toggle('is-running',canStop);
   $('ceramicSteamState').hidden=!running;
-  $('ceramicSteamState').textContent=text('蒸汽中','Steaming');
-  $('ceramicSteamDialog').querySelector('[data-close]').disabled=running;
-  $('ceramicSteamStart').hidden=!api.canStart()||running;$('ceramicSteamStart').disabled=running||JSON.stringify(steam)!==JSON.stringify(s.workflow?.steamSettings);
-  document.querySelectorAll('[data-ceramic-steam-step],[data-ceramic-steam-edit]').forEach(b=>b.disabled=running);
+  $('ceramicSteamState').textContent=!s.connection.connected||!s.connection.machineConnected||s.connection.stale
+    ?text('连接中断，蒸汽状态未知','Disconnected · steam status unknown')
+    :s.stopAwaiting?text('停止未确认','Stop unconfirmed'):text('蒸汽中','Steaming');
+  $('ceramicSteamDialog').querySelector('[data-close]').disabled=canStop;
+  $('ceramicSteamStart').hidden=!api.canStart()||canStop;$('ceramicSteamStart').disabled=canStop||s.busy||s.stopPending||s.stopAwaiting||JSON.stringify(steam)!==JSON.stringify(s.workflow?.steamSettings);
+  document.querySelectorAll('[data-ceramic-steam-step],[data-ceramic-steam-edit]').forEach(b=>b.disabled=canStop||s.busy);
   setGroupHeadHint($('ceramicSteamMessage'),running||api.canStart()?'':text('应用参数后，按冲煮头蒸汽键开始','Apply settings, then press the group-head steam button'),'steam');
  }
  function steamValue(k,v){const limits={temperature:[135,160],flow:[.1,3],duration:[1,300]};if(!Number.isFinite(v)||v<limits[k][0]||v>limits[k][1])throw Error(text('数值超出范围','Value is out of range'));steam[steamKeys[k]]=Math.round(v*10)/10;renderSteam()}
  document.querySelectorAll('[data-ceramic-steam-step]').forEach(b=>b.onclick=()=>{const [k,d]=b.dataset.ceramicSteamStep.split(':');try{steamValue(k,Number(steam?.[steamKeys[k]])+Number(d)*(k==='flow'?.1:1))}catch(e){error(e)}});
  document.querySelectorAll('[data-ceramic-steam-edit]').forEach(b=>b.onclick=()=>api.openCustomNumber({value:steam?.[steamKeys[b.dataset.ceramicSteamEdit]],key:'steamSettings.'+steamKeys[b.dataset.ceramicSteamEdit],onSave:v=>steamValue(b.dataset.ceramicSteamEdit,v)}));
- $('ceramicSteamApply').onclick=async()=>{try{const read=await api.client.saveWorkflow({steamSettings:copy(steam)},steamBase);steamBase=copy(read);api.updateAux(read);api.notice(text('蒸汽参数已保存','Steam settings saved'));renderSteam()}catch(e){error(e)}};
+ $('ceramicSteamApply').onclick=()=>api.withWrite(async()=>{
+  const read=await api.client.saveWorkflow({steamSettings:copy(steam)},steamBase);
+  steamBase=copy(read);
+  api.updateAux(read);
+ },text('蒸汽参数已保存','Steam settings saved'),error);
  $('ceramicSteamStart').onclick=()=>api.command('steam');$('ceramicSteamStop').onclick=()=>api.command('stop');
  document.querySelector('[data-command="steam"]').onclick=openSteam;$('ceramicTasteSteam').onclick=openSteam;
  const tools=document.querySelector('.ceramic-tools');if(tools)$('settingsDialog').querySelector('.dialog-content').append(tools);
@@ -246,7 +338,7 @@ export function mountCeramic(api){
   waterPanel.querySelector('.water-temp-label').textContent=text('设定水温','Water temperature');
   waterPanel.querySelector('.water-amount-label').textContent=flushing?text('当前液重','Liquid weight'):text('目标水量','Target amount');
   waterPanel.querySelector('.water-flow-label').textContent=text('机器流量','Machine flow');
-  $('ceramicWaterElapsed').textContent=fmt(flushing?elapsed:cupWeight);
+  $('ceramicWaterElapsed').textContent=fmt(flushing?elapsed:cupWeight,true);
   $('ceramicWaterTarget').textContent=fmt(flushing?s.workflow?.rinseData?.targetTemperature:s.workflow?.hotWaterData?.targetTemperature);
   $('ceramicWaterAmount').textContent=fmt(flushing?cupWeight:s.workflow?.hotWaterData?.volume);
   $('ceramicWaterUnit').textContent=flushing?'g':s.settings?.stopHotWaterAtWeight===true&&s.connection.scaleConnected===true&&s.settings?.gatewayMode!=='full'?'g':'mL';
@@ -256,6 +348,8 @@ export function mountCeramic(api){
  function render(){
   if(flavorContext&&(flavorContext.id!==s.runId||flavorContext.client!==api.client)){flavorPanel?.close();flavorPanel=null;flavorContext=null;}
   const state=api.machineState(),operation=operationLabels[state],screen=operation?'operation':s.mode==='finished'&&!api.running()?'taste':state==='espresso'||api.running()?'brew':'ready';document.body.dataset.ceramicScreen=screen;
+  // Keep the current screen until a real sample arrives, but allow Stop during preflight.
+  document.body.dataset.starting=String(['espresso','steam','hotwater','flush'].includes(s.awaiting?.action));
   // Reset the old cup as soon as a new run starts, even before its ID arrives.
   if(screen==='brew'||screen==='taste')loadFeedback(screen==='taste');
   document.querySelectorAll('[data-ceramic-i18n]').forEach(el=>{const w=words[el.dataset.ceramicI18n];if(w)el.textContent=text(...w)});
@@ -277,7 +371,7 @@ export function mountCeramic(api){
   $('ceramicNote').placeholder=text('记下此刻的感受…','A few words about this cup…');
   const beanName=screen==='taste'&&Object.hasOwn(feedback,'bean')?feedback.bean?.name:workflow?.context?.coffeeName;
   $('ceramicBeanName').textContent=beanName||text('关联咖啡豆 ＋','Add coffee ＋');$('ceramicBeans').classList.toggle('unlinked',!beanName);
-  $('ceramicAdjust').disabled=!api.editable();$('ceramicBeans').disabled=api.running()||feedbackBusy;
+  $('ceramicAdjust').disabled=!api.editable();$('ceramicBeans').disabled=api.running()||!!s.awaiting||feedbackBusy;
   $('ceramicCupFlow').textContent=text('杯流 ','Cup flow ')+fmt(s.connection.scaleStale?null:s.snapshot.scale?.weightFlow)+' g/s';
   $('flowGauge').querySelector('.gauge-label').textContent=text('流速','Flow');
   let progress=$('ceramicWeightPercent');
@@ -315,13 +409,24 @@ export function mountCeramic(api){
   if(s.modal==='ceramicSteamDialog')renderSteam();
   pitcherPrompt.render();
  }
+ function confirmHistoryDiscard(discard){
+  message(text('有未保存的评价','Unsaved review'),text('取消可继续编辑，放弃后将丢失本次修改。','Cancel to keep editing, or discard your changes.'),discard,text('放弃修改','Discard changes'));
+ }
+ function cancelAdjustment(){
+  if(!adjustBefore)return;
+  // A reload can change the baseline while the adjustment dialog is open.
+  if(adjustBefore.revision===s.workflowRevision){
+   s.draft=adjustBefore.draft;s.mode=adjustBefore.mode;
+  }else s.draft=copy(s.workflow);
+  adjustBefore=null;s.ceramicDraftActive=false;
+ }
  function operationStarted(){
   flavorPanel?.close();flavorPanel=null;flavorContext=null;
   operationRevision++;
   profileEditor?.close();profileEditor=null;
   beansPanel?.dismiss();beansPanel=null;
-  if(adjustBefore){if(adjustBefore.revision===s.workflowRevision){s.draft=adjustBefore.draft;s.mode=adjustBefore.mode;}adjustBefore=null;s.ceramicDraftActive=false;}
+  cancelAdjustment();
   document.querySelectorAll('.ceramic-message').forEach(el=>el.remove());
  }
- render();return {render,error,canAutoUpdate:()=>!feedbackDirty&&!feedbackBusy&&!feedbackLoading&&!feedbackRecovering,operationStarted,beforeClose:id=>{if(id==='ceramicSteamDialog'){++steamPurgeRevision;steamPurgeValue=null;steamPurgeClient=null;}if(id==='ceramicAdjustDialog'&&adjustBefore){if(adjustBefore.revision===s.workflowRevision){s.draft=adjustBefore.draft;s.mode=adjustBefore.mode;}adjustBefore=null;s.ceramicDraftActive=false;}},draftApplied:()=>{adjustBefore=null;s.ceramicDraftActive=false;if(s.modal==='ceramicAdjustDialog')api.closeDialog()}};
+ render();return {render,error,confirmHistoryDiscard,canAutoUpdate:()=>!steamPurgeBusy&&!s.reviewWrites&&!feedbackDirty&&!feedbackBusy&&!feedbackLoading&&!feedbackRecovering,operationStarted,beforeClose:id=>{if(id==='ceramicSteamDialog'){++steamPurgeRevision;steamPurgeValue=null;steamPurgeClient=null;}if(id==='ceramicAdjustDialog')cancelAdjustment();},draftApplied:()=>{adjustBefore=null;s.ceramicDraftActive=false;if(s.modal==='ceramicAdjustDialog')api.closeDialog()}};
 }

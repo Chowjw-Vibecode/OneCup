@@ -28,8 +28,8 @@ function errorExplainer(state){
 }
 function dom(){
  const ids=new Map(),selectors=new Map(),lists=new Map();
- class Element{
-  constructor(){this.children=[];this.dataset={};this.style={setProperty(name,value){this[name]=value;}};this.attributes={};this.textContent='';this.value='';this.hidden=false;this.disabled=false;this.className='';this.classList={toggle:(name,on)=>{const names=new Set(this.className.split(/\s+/).filter(Boolean));on?names.add(name):names.delete(name);this.className=[...names].join(' ');},contains:name=>this.className.split(/\s+/).includes(name)};}
+ class Element extends EventTarget{
+  constructor(){super();this.children=[];this.dataset={};this.style={setProperty(name,value){this[name]=value;}};this.attributes={};this.textContent='';this.value='';this.hidden=false;this.disabled=false;this.className='';this.classList={toggle:(name,on)=>{const names=new Set(this.className.split(/\s+/).filter(Boolean));on?names.add(name):names.delete(name);this.className=[...names].join(' ');},contains:name=>this.className.split(/\s+/).includes(name)};}
   setAttribute(name,value){this.attributes[name]=String(value);}getAttribute(name){return this.attributes[name]??null;}removeAttribute(name){delete this.attributes[name];}
   append(...items){for(const item of items){item.parentElement=this;this.children.push(item);}}before(){}after(){}focus(){}remove(){this.removed=true;}
   querySelector(selector){this.selectors??=new Map();if(!this.selectors.has(selector))this.selectors.set(selector,new Element());return this.selectors.get(selector);}
@@ -54,7 +54,7 @@ function fixture({language='en',mode='ready',canStart=false}={}){
  const client={async get(path){calls.push(['get',path]);return path==='/workflow'?copy(s.workflow):path==='/machine/info'?copy(s.machineInfo??null):copy(storage.get(path)??null);},
   async post(path,payload){calls.push(['post',path,copy(payload)]);storage.set(path,copy(payload));},
   async put(path,payload){calls.push(['put',path,copy(payload)]);annotations.set(path,copy(payload.annotations));},
-  async shot(id){return {annotations:copy(annotations.get('/shots/'+id)??{})};},
+  async shot(id){return {id,annotations:copy(annotations.get('/shots/'+id)??{})};},
   async saveWorkflow(request,expected){calls.push(['saveWorkflow',copy(request),copy(expected)]);return {...copy(expected),...copy(request)};},
   async command(action){calls.push(['command',action]);}};
  const api={state:s,client,explainError:errorExplainer(s),render:()=>ui?.render(),notice:(...args)=>notices.push(args),running:()=>['steam','hotwater','espresso','hotwater_rinse'].includes(currentMachine()),editable:()=>currentMachine()==='idle'&&!s.busy,canStart:()=>canStart,machineState:currentMachine,
@@ -62,6 +62,7 @@ function fixture({language='en',mode='ready',canStart=false}={}){
   openDialog:id=>{s.modal=id;api.render();},closeDialog:()=>{ui.beforeClose(s.modal);s.modal=null;api.render();},
   setWorkflow:read=>{s.workflow=copy(read);s.draft=copy(read);},updateAux:read=>{s.workflow=copy(read);api.render();},
   openProfiles:()=>calls.push(['openProfiles']),command:action=>client.command(action)};
+ api.withWrite=vm.runInNewContext('('+productionFunction('withWrite')+')',{s,render:api.render,editable:api.editable,status(){},toast:api.notice,explainError:api.explainError});
  const panel=kind=>{const handle={kind,closed:false,close(){handle.closed=true;},dismiss(){handle.closed=true;}};panels.push(handle);return handle;};
  const context=vm.createContext({stageLabel,beanSnapshot,mountSteamPitcher:()=>({render(){}}),document:d.document,structuredClone,guardDismissClick(){},location:{search:"?api=fixture"},sessionStorage:{getItem(){return null},setItem(){},removeItem(){}},paintGauge(){},setGroupHeadHint(){},mountBeans:(_host,options)=>{beansOptions=options;return panel('beans');},mountProfileEditor:()=>panel('editor')});
  vm.runInContext(ceramicSource.replace(/^import .*;\n/gm,'').replace('export function mountCeramic','function mountCeramic'),context);ui=context.mountCeramic(api);
@@ -153,21 +154,50 @@ test('changing the tasting bean during an in-flight save cannot silently mark an
 
 test('a previous shot save completing late retains the new shot feedback and the next edit saves to its own shot',async()=>{
  const f=fixture({mode:'finished'});await flush();f.likes[0].onclick();
+ const saved=[];f.api.onAssessmentSaved=(shot,notes,client)=>saved.push([shot.id,notes.shotId,client]);
  const gate=deferred(),originalPost=f.client.post;f.client.post=async(...args)=>{await originalPost(...args);await gate.promise;};
  const saving=f.get('ceramicSaveTaste').onclick();await flush();
  f.storage.set('/store/thiscup/tasting-shot-2',{shotId:'shot-2',note:'Second cup saved note',like:'neutral',acid:null,sweet:null,bitter:null,flavors:[],bean:null});
  f.s.runId='shot-2';f.s.lastShot={id:'shot-2'};f.ui.render();await flush();
  const note=f.get('ceramicNote');
  assert.equal(note.value,'Second cup saved note');assert.equal(note.disabled,false); // The old cup's request must not lock the new cup.
- gate.resolve();await saving;assert.equal(note.value,'Second cup saved note');assert.equal(note.disabled,false);
+ assert.equal(f.ui.canAutoUpdate(),false,'old save still in flight');
+ gate.resolve();await saving;
+ assert.deepEqual(saved,[['shot-1','shot-1',f.client]]);
+ assert.equal(f.ui.canAutoUpdate(),true);assert.equal(note.value,'Second cup saved note');assert.equal(note.disabled,false);
  assert(f.calls.filter(call=>['post','put'].includes(call[0])).every(call=>call[1].endsWith('shot-1')));
  note.value='New cup notes';note.oninput({target:note});
  assert.equal(f.get('ceramicSaveTaste').disabled,false);
  await f.get('ceramicSaveTaste').onclick();
  assert.equal(f.storage.get('/store/thiscup/tasting-shot-2').note,'New cup notes');
  assert.equal(f.storage.get('/store/thiscup/tasting-shot-1').note,'');
+ assert.deepEqual(saved.map(([id])=>id),['shot-1','shot-2']);
 });
 
+
+for(const wrong of [1,2])test('tasting rejects a different shot at read '+wrong,async()=>{
+ const f=fixture({mode:'finished'});await flush();f.likes[0].onclick();
+ const read=f.client.shot;let reads=0,events=0;
+ f.api.onAssessmentSaved=()=>events++;
+ f.client.shot=async id=>({...await read(id),id:++reads===wrong?'another':id});
+ assert.equal(await f.get('ceramicSaveTaste').onclick(),false);
+ assert.equal(f.calls.filter(([method])=>method==='put').length,wrong-1);
+ assert.equal(f.calls.filter(([method])=>method==='post').length,0);
+ assert.equal(events,0);assert.equal(f.ui.canAutoUpdate(),false);
+});
+for(const variant of ['default','saved','manual','empty'])test('tasting takes bean from recorded shot unless explicitly chosen: '+variant,async()=>{
+ const f=fixture({mode:'running'});f.setMachine('espresso');f.ui.render();await flush();f.setMachine('idle');
+ f.s.runWorkflow=copy(f.s.runWorkflow);f.s.runWorkflow.context.coffeeName='Actual bean';f.s.runWorkflow.context.extras={thisCupBeanId:'actual'};
+ const previous={id:'chosen',name:'Explicit choice'};
+ if(variant==='saved')f.storage.set('/store/thiscup/tasting-shot-1',{shotId:'shot-1',bean:previous});
+ if(variant==='empty'){f.s.runWorkflow.context.coffeeName='';f.s.runWorkflow.context.extras={}}
+ f.s.lastShot={id:'shot-1',workflow:copy(f.s.runWorkflow)};f.s.mode='finished';f.ui.render();await flush();
+ if(variant==='manual'){f.get('ceramicBeans').onclick();await f.beansOptions.onSelect(previous);await flush()}
+ f.likes[0].onclick();assert.equal(await f.get('ceramicSaveTaste').onclick(),true);
+ const actual=f.storage.get('/store/thiscup/tasting-shot-1').bean;
+ assert.equal(actual?.id??null,variant==='empty'?null:variant==='default'?'actual':'chosen');
+ assert.equal(actual?.name??null,variant==='empty'?null:variant==='default'?'Actual bean':'Explicit choice');
+});
 test('Repeat this cup restores the shot recipe without starting or replacing unrelated auxiliary settings',async()=>{
  const f=fixture({mode:'finished'});await flush();
  f.s.workflow.profile.title='Current different profile';f.s.draft=copy(f.s.workflow);
@@ -198,6 +228,18 @@ test('hot-water entry and draft edits remain read-only, and closing discards the
  await f.context.openHotWater();f.context.setHotWaterParam('hotWaterData.volume',180);
  assert.equal(f.s.hotWaterDraft.volume,180);f.context.closeDialog();
  assert.equal(f.s.hotWaterDraft,null);assert.equal(f.s.workflow.hotWaterData.volume,100);assert.deepEqual(f.calls,[['get','/settings']]);
+});
+
+test('opening a dialog does not take focus back from a switch before the next frame',()=>{
+ const f=appFixture(['openDialog']),{document,$}=f.context,frames=[];
+ f.context.requestAnimationFrame=fn=>frames.push(fn);
+ const first=$('settingsDialog').querySelector('input,button:not(:disabled),textarea');
+ first.focus=()=>{document.activeElement=first};
+ f.context.openDialog('settingsDialog');
+ assert.equal(document.activeElement,first);
+ document.activeElement=$('skinUpdateEnabled');
+ for(const frame of frames)frame();
+ assert.equal(document.activeElement,$('skinUpdateEnabled'));
 });
 
 test('Stop bypasses pending configuration and stale/disconnected UI guards',async()=>{
@@ -336,6 +378,40 @@ test('a physical start restores unconfirmed tweak data and closes standalone bea
  }
 });
 
+test('品鉴离开前只保留一个弹窗，未选择时允许取消',async()=>{
+ const f=fixture({mode:'finished'});await flush();f.likes[0].onclick();
+ f.get('ceramicChangeProfile').onclick();const first=f.document.querySelector('.ceramic-message');
+ f.get('ceramicTweak').onclick();const current=f.document.querySelector('.ceramic-message');
+ assert(first.removed);assert(current);assert.notEqual(current,first);
+ assert.equal(current.dispatchEvent(new Event('cancel',{cancelable:true})),true);
+});
+
+test('保存评价期间 Escape 不关闭确认框，确认后只跳转一次',async()=>{
+ const f=fixture({mode:'finished'});await flush();f.likes[0].onclick();
+ const gate=deferred(),post=f.client.post;
+ f.client.post=async(...args)=>{await post(...args);await gate.promise};
+ f.get('ceramicChangeProfile').onclick();const box=f.document.querySelector('.ceramic-message');
+ const saving=box.onclick({target:{dataset:{choice:'save'}}});await flush();
+ const cancel=new Event('cancel',{cancelable:true});box.dispatchEvent(cancel);
+ const opened=()=>f.calls.filter(([name])=>name==='openProfiles').length;
+ assert.equal(opened(),0);gate.resolve();await saving;
+ assert(cancel.defaultPrevented);assert.equal(opened(),1);assert(box.removed);
+});
+
+test('评价读回期间出现新编辑，放弃时恢复整份已确认评价',async()=>{
+ const f=fixture({mode:'finished'});await flush();
+ const acid=f.get('ceramicAcid'),note=f.get('ceramicNote'),gate=deferred(),post=f.client.post;
+ f.client.post=async(...args)=>{await post(...args);await gate.promise};
+ note.oninput({target:{value:'saved'}});f.likes[0].onclick();acid.oninput({target:{value:'4'}});
+ const saving=f.get('ceramicSaveTaste').onclick();await flush();
+ acid.oninput({target:{value:'2'}});gate.resolve();assert.equal(await saving,true);
+ assert.equal(acid.title,'2');assert.equal(f.get('ceramicSaveTaste').disabled,false);
+ f.get('ceramicChangeProfile').onclick();
+ await f.document.querySelector('.ceramic-message').onclick({target:{dataset:{choice:'discard'}}});
+ assert.equal(acid.title,'4');assert.equal(note.value,'saved');assert.equal(f.likes[0].getAttribute('aria-pressed'),'true');
+ assert.equal(f.get('ceramicSaveTaste').disabled,true);
+});
+
 test('a tasting Save-and-adjust continuation cannot reopen an editor over a physical extraction',async()=>{
  const f=fixture({mode:'finished'});await flush();f.likes[0].onclick();f.get('ceramicTweak').onclick();
  const confirmation=f.document.querySelector('.ceramic-message');assert(confirmation);
@@ -360,6 +436,14 @@ test('closing adjustment after an explicit remote reset does not revive the old 
  f.s.workflow.context.targetDoseWeight=18;f.s.draft=copy(f.s.workflow);f.s.workflowRevision=2;
  f.api.closeDialog();assert.equal(f.s.draft.context.targetDoseWeight,18);assert.equal(f.s.ceramicDraftActive,false);
 });
+test('cancelling further changes after reload keeps the new baseline',()=>{
+ const f=fixture();f.s.workflowRevision=1;f.get('ceramicAdjust').onclick();
+ f.s.workflow.context.targetDoseWeight=18;f.s.draft=copy(f.s.workflow);f.s.workflowRevision++;
+ f.s.draft.context.targetDoseWeight=16.5;
+ f.api.closeDialog();
+ assert.equal(f.s.draft.context.targetDoseWeight,18);assert.notEqual(f.s.draft,f.s.workflow);
+ assert.equal(f.s.ceramicDraftActive,false);
+});
 test('tasting adjustment explicitly holds its draft even before a value changes (F23)',async()=>{
  const f=fixture({mode:'finished'});await flush();f.get('ceramicTweak').onclick();assert.equal(f.s.ceramicDraftActive,true);f.api.closeDialog();assert.equal(f.s.ceramicDraftActive,false);
 });
@@ -378,6 +462,20 @@ test('tasting refuses same-field note conflicts before any writes (F39)',async()
 
 test('brew refresh translates known stage names without changing the profile',()=>{const f=fixture({language:'en'});f.s.workflow.profile.steps[0].name='建立压力';f.setMachine('espresso');f.s.snapshot.machine.profileFrame=0;f.ui.render();assert.match(f.get('phaseName').textContent,/Build pressure/);assert.equal(f.s.workflow.profile.steps[0].name,'建立压力');});
 
+test('热水、冲洗与打奶中央保留十分位，不改设定值或空读数',()=>{
+ const f=fixture();f.s.connection.scaleConnected=true;f.s.connection.scaleStale=false;
+ f.setMachine('hotwater');
+ for(const [weight,shown] of [[9.9,'9.9'],[10,'10.0'],[10.1,'10.1'],[0,'0.0'],[-0.02,'0.0'],[100,'100.0'],[null,'—']]){
+  f.s.snapshot.scale.weight=weight;f.ui.render();
+  assert.equal(f.get('ceramicWaterElapsed').textContent,shown);
+  assert.equal(f.get('ceramicWaterAmount').textContent,'100');
+ }
+ f.setMachine('flush');f.ui.render();assert.equal(f.get('ceramicWaterElapsed').textContent,'0.0');
+ f.setMachine('steam');f.ui.render();assert.equal(f.get('ceramicSteamElapsed').innerHTML,'0.0<small>s</small>');
+ assert.equal(f.get('ceramicSteamTemperature').textContent,'155');
+ assert.deepEqual(f.calls,[]);
+});
+
 test('热水中央随秤读数变化，冲洗中央计时、右侧显示液重',()=>{
  const f=fixture({language:'zh'});
  f.s.connection.scaleConnected=true;f.s.snapshot.scale.weight=37.5;
@@ -385,7 +483,7 @@ test('热水中央随秤读数变化，冲洗中央计时、右侧显示液重',
   f.setMachine(state);f.s.connection.scaleStale=false;f.ui.render();
   const water=state==='hotwater';
   assert.equal(f.get('ceramicWaterCenterUnit').textContent,water?'g':'s');
-  assert.equal(f.get('ceramicWaterElapsed').textContent,water?'37.5':'0');
+  assert.equal(f.get('ceramicWaterElapsed').textContent,water?'37.5':'0.0');
   assert.equal(f.get('ceramicWaterAmount').textContent,water?'100':'37.5');
   f.s.connection.scaleStale=true;f.ui.render();
   if(water)assert.equal(f.get('ceramicWaterElapsed').textContent,'—');
@@ -398,16 +496,16 @@ test('热水中央随秤读数变化，冲洗中央计时、右侧显示液重',
 });
 
 
-test('skin installation blocks new machine commands while Stop remains available',async()=>{
- const f=appFixture(['sendCommand']);f.s.skinUpdating=true;await f.context.sendCommand('espresso');
- assert.equal(f.calls.some(c=>c[0]==='command'),false);assert(f.calls.some(c=>c[0]==='toast'&&c[1]==='updateInstalling'));
+for(const legacyConflict of [false,true])test('skin installation blocks new machine commands while Stop remains available, legacy conflict='+legacyConflict,async()=>{
+ const f=appFixture(['sendCommand']);f.context.skinUpdater={status:{legacyConflict}};f.s.skinUpdating=true;await f.context.sendCommand('espresso');
+ assert.equal(f.calls.some(c=>c[0]==='command'),false);assert(f.calls.some(c=>c[0]==='toast'&&c[1]===(legacyConflict?'updateLegacyStatus':'updateInstalling')));
  f.s.snapshot.machine.state.state='steam';await f.context.sendCommand('stop');assert.deepEqual(f.calls.filter(c=>c[0]==='command'),[['command','stop']]);
 });
 
 test('automatic skin installation context preserves drafts, dialogs, grinder work and tasting edits',()=>{
  const f=appFixture(['skinUpdateContext']);f.context.location={href:'http://localhost:25123/'};f.context.dirty=()=>false;f.context.hotWaterDirty=()=>false;f.context.window.ceramicUI={canAutoUpdate:()=>true};
  assert.equal(f.context.skinUpdateContext().canInstall,true);
- for(const key of ['skinUpdating','displayDirty','favoriteBusy','scaleBusy','scaleTimerBusy','workflowConflict','stopPending','stopAwaiting']){f.s[key]=true;assert.equal(f.context.skinUpdateContext().canInstall,false,key);f.s[key]=false;}
+ for(const key of ['skinUpdating','displayDirty','favoriteBusy','scaleBusy','scaleTareBusy','scaleTimerBusy','workflowConflict','stopPending','stopAwaiting']){f.s[key]=true;assert.equal(f.context.skinUpdateContext().canInstall,false,key);f.s[key]=false;}
  f.s.inventorySync={status:'pending'};assert.equal(f.context.skinUpdateContext().canInstall,false);f.s.inventorySync=null;
  f.context.dirty=()=>true;assert.equal(f.context.skinUpdateContext().canInstall,false);f.context.dirty=()=>false;
  f.context.hotWaterDirty=()=>true;assert.equal(f.context.skinUpdateContext().canInstall,false);f.context.hotWaterDirty=()=>false;
@@ -451,6 +549,54 @@ for(const order of ['shot-first','machine-first','shot-reset-before-machine'])te
  assert.equal(recorded.length,1);
 });
 
+test('inventory remembers the finished cup once when the shot resets before idle and history is unavailable',async()=>{
+ const f=fixture(),dispatch=machineDispatch(f),queued=[];
+ f.s.workflow.context.extras={thisCupBeanId:'bean-1'};
+ f.client.shot=async()=>{throw Object.assign(Error('not yet stored'),{status:404})};
+ Object.assign(dispatch.context,{status(){},setTimeout:fn=>queueMicrotask(fn)});
+ dispatch.context.rememberInventoryShot=(client,id)=>{assert.equal(client,f.client);queued.push(id)};
+ vm.runInContext(productionFunction('loadFinishedShot'),dispatch.context);
+ const machine=state=>({machine:{state:{state},timestamp:'2026-10-31T06:00:00.000Z'}});
+ dispatch.snapshot({...machine('espresso'),shotState:{state:'pouring',shotId:'A'}});
+ dispatch.snapshot({shotState:{state:'finished',shotId:'A'}});
+ dispatch.snapshot({shotState:{state:'idle',shotId:null}});
+ assert.deepEqual(queued,[]);
+ dispatch.snapshot(machine('idle'));await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(f.s.finishedReadFailure?.phase,'finished');
+ assert.deepEqual(queued,['A']);
+ dispatch.snapshot({shotState:{state:'finished',shotId:'A'}});
+ assert.deepEqual(queued,['A']);
+});
+
+test('idle before finished then reset still promotes the in-flight history read once',async()=>{
+ const f=fixture(),dispatch=machineDispatch(f),reads=[];
+ const shot={id:'shot-new',annotations:{}};
+ f.client.shot=async id=>{
+  reads.push(id);
+  if(reads.length<=4)throw Object.assign(Error('history not ready'),{status:404});
+  return shot;
+ };
+ Object.assign(dispatch.context,{status(){},syncFinishedInventory(){},setTimeout:fn=>queueMicrotask(fn)});
+ vm.runInContext(productionFunction('loadFinishedShot'),dispatch.context);
+ dispatch('espresso');dispatch('idle');
+ const id=shot.id;
+ dispatch.snapshot({shotState:{state:'finished',shotId:id}});
+ dispatch.snapshot({shotState:{state:'idle',shotId:null}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(f.s.loadedFinishedId,id);assert.equal(f.s.lastShot?.id,id);
+ dispatch('idle');assert.deepEqual(reads,Array(5).fill(id));
+});
+
+test('a physical stop without a shot ID reaches tasting without claiming the prior record',()=>{
+ const f=fixture(),dispatch=machineDispatch(f);
+ f.s.lastShot={id:'previous',annotations:{espressoNotes:'earlier cup'}};
+ const machine=(state,second)=>({machine:{state:{state},timestamp:`2026-10-31T06:00:0${second}.000Z`}});
+ dispatch.snapshot({...machine('espresso',0),shotState:{state:'pouring'}});
+ dispatch.snapshot({...machine('idle',1),shotState:{state:'idle'}});
+ assert.equal(f.s.mode,'finished');assert.equal(f.s.runId,null);
+ assert.ok(f.get('ceramicRetryInventory').hidden);assert.ok(f.get('ceramicSaveTaste').disabled);
+ assert.equal(f.get('ceramicNote').value,'');assert.equal(f.s.inventorySync,undefined);
+});
 test('a preceding cup finish cannot be attached to a new run after runId is cleared',async()=>{
  const f=fixture(),dispatch=machineDispatch(f),recorded=[];
  dispatch.context.cupReporter={remember:id=>{recorded.push(id);return true},flush:async()=>{}};
@@ -560,4 +706,149 @@ test('failed motion panel mount can retry, success keeps Stop above overlays and
  host.childElementCount=0;render();assert.equal(attempts,2);
  f.context.client.grinder.cachedState={connected:true,state:'idle',observation:'ready'};
  render();assert.equal(host.classList.contains('protect-motion'),false);
+});
+
+test('a new known shot without idle starts a separate trace and recipe',()=>{
+ const f=fixture(), send=machineDispatch(f);
+ send('espresso');
+ f.s.trace.push({time:19,weight:45});
+ f.s.workflow.profile.title='Second';
+ send.snapshot({machine:{state:{state:'espresso'},timestamp:'2026-10-31T06:01:00.000Z'},shotState:{state:'pouring',shotId:'second'}});
+ assert.equal(f.s.runId,'second');
+ assert.equal(f.s.runWorkflow.profile.title,'Second');
+ assert.equal(f.s.runOriginKnown,false);
+ assert.ok(!f.s.trace.some(x=>x.weight===45));
+});
+test('switching servers during a favorite read cannot write either store',async()=>{
+ const pending=deferred(),writes=[];
+ const s={favorites:[]};
+ const c=vm.createContext({s,client:{get:()=>pending.promise,post:()=>writes.push('A')},toast(){},explainError:String});
+ vm.runInContext(productionFunction('toggleFavorite'),c);
+ const op=c.toggleFavorite('extra');
+ c.client={post:()=>writes.push('B')};pending.resolve(['a']);await op;
+ assert.deepEqual(writes,[]);assert.deepEqual(s.favorites,[]);
+});
+test('unchanged history readback cannot confirm a new rating or send an event',async()=>{
+ const d=dom(),shot={id:'one',annotations:{espressoNotes:'old'}}, events=[],messages=[];
+ d.get('tastingNotes').value='new';
+ const c=vm.createContext({s:{selectedShot:shot},$:d.get,enc:encodeURIComponent,t:x=>x,client:{shot:async()=>copy(shot),put:async()=>{}},
+  toast:(...args)=>messages.push(args),explainError:String,cupReporter:{enqueue:async()=>events.push(1)},renderShotDetail(){}});
+ vm.runInContext(productionFunction('saveReview'),c);
+ await c.saveReview();
+ assert.deepEqual(events,[]);assert.equal(messages[0][1],true);
+ assert.equal(d.get('tastingNotes').value,'new');assert.equal(d.get('saveReview').disabled,false);
+});
+function pendingHistoryReview(){
+ const d=dom(),write=deferred(),read=deferred(),events=[],messages=[],renders=[],writes=[],reads=[];
+ const shot={id:'A/1',annotations:{espressoNotes:'old',enjoyment:4}},s={selectedShot:shot,historySequence:1};
+ const saved={id:shot.id,annotations:{espressoNotes:'new',enjoyment:8}};
+ d.get('tastingNotes').value='new';d.get('enjoyment').value='8';d.get('enjoyment').dataset.touched='true';
+ const client={
+  async shot(id){reads.push(id);if(id==='B')return {id,annotations:{espressoNotes:'B notes'}};return writes.length?read.promise:copy(shot)},
+  async put(path,body){writes.push([path,copy(body)]);await write.promise}
+ };
+ const c=vm.createContext({s,client,$:d.get,enc:encodeURIComponent,t:x=>x,explainError:String,toast:(...args)=>messages.push(args),
+  renderHistoryList(){},renderShotDetail(){renders.push(s.selectedShot.id);d.get('tastingNotes').value=s.selectedShot.annotations.espressoNotes},
+  cupReporter:{enqueue:async(row,options)=>events.push([row,options.type,options.client])}});
+ vm.runInContext(['saveReview','selectShot'].map(productionFunction).join('\n'),c);
+ return {c,s,d,client,write,read,events,messages,renders,writes,reads,saved,job:c.saveReview()};
+}
+
+test('user navigation cannot cancel the pre-read of a review save',async()=>{
+ const f=pendingHistoryReview();
+ vm.runInContext(productionFunction('leaveHistory'),f.c);
+ f.c.leaveHistory(()=>assert.fail('Cannot navigate during save'));
+ await flush();assert.equal(f.writes.length,1);
+ f.write.resolve();await flush();f.read.resolve(f.saved);await f.job;
+ let navigated=false;f.c.leaveHistory(()=>{navigated=true});assert.ok(navigated);
+ assert.equal(f.writes[0][0],'/shots/A%2F1');
+});
+test('history draft is discarded only after confirmation for the same cup',()=>{
+ const f=appFixture(['leaveHistory']);f.s.modal='historyDialog';
+ let confirm,moved=0;
+ f.context.window.ceramicUI={confirmHistoryDiscard:fn=>{confirm=fn}};
+ f.s.selectedShot={id:'a',annotations:{espressoNotes:'note',enjoyment:4}};
+ f.get('tastingNotes').value='note';const score=f.get('enjoyment');score.value='7';score.dataset.touched='true';
+ f.context.leaveHistory(()=>moved++);assert.equal(moved,0);
+ f.s.selectedShot={id:'b'};confirm();assert.equal(moved,0);
+ f.context.leaveHistory(()=>moved++);assert.equal(moved,0);confirm();assert.equal(moved,1);
+});
+test('a screen-initiated rinse closes settings before the command and accepts stop',async()=>{
+ const f=appFixture(['sendCommand']);f.s.modal='settingsDialog';
+ Object.assign(f.context,{connected:()=>true,canStartFromScreen:()=>true,closeDialog(){f.s.modal=null}});
+ const sent=[],pending=deferred();
+ f.context.client.command=async action=>{sent.push([action,f.s.modal]);if(action==='flush')await pending.promise};
+ const job=f.context.sendCommand('flush');
+ await f.context.sendCommand('stop');pending.resolve();await job;
+ assert.deepEqual(sent,[['flush',null],['stop',null]]);assert.equal(f.s.awaiting,null);
+});
+test('closing history during review defers updates through readback, including on error',async()=>{
+ for(const fail of [true,false]){
+  const f=pendingHistoryReview();await flush();
+  Object.assign(f.c,{document:f.d.document,location:{href:'http://localhost:25123/'},window:{ceramicUI:{canAutoUpdate:()=>true}},machineState:()=> 'idle',running:()=>false,dirty:()=>false,hotWaterDirty:()=>false});
+  vm.runInContext(productionFunction('skinUpdateContext'),f.c);
+  f.s.modal=null;f.s.historySequence++;
+  const deferred=()=>{const x=f.c.skinUpdateContext();return Boolean(x.busy||!x.canInstall)};
+  assert.equal(deferred(),true);
+  f.write.resolve();await flush();assert.equal(deferred(),true);
+  if(fail)f.read.reject(Error('offline'));else f.read.resolve(f.saved);
+  await f.job;assert.equal(deferred(),false);assert.equal(f.events.length,fail?0:1);
+ }
+});
+for(const phase of ['write','readback'])test('same server reconnect preserves a verified review during '+phase,async()=>{
+ const f=pendingHistoryReview();f.client.baseUrl='http://localhost:8080';await flush();
+ if(phase==='readback'){f.write.resolve();await flush()}
+ f.c.client={baseUrl:f.client.baseUrl,shot:async()=>f.saved};
+ f.write.resolve();f.read.resolve(f.saved);await f.job;
+ assert.equal(f.writes.length,1);assert.deepEqual(f.events,[[f.saved,'assessment_saved',f.c.client]]);
+ assert.deepEqual(f.messages,[]);assert.deepEqual(f.renders,[]);
+});
+test('leaving during the initial history check still cancels the unsubmitted write',async()=>{
+ const f=pendingHistoryReview();await f.c.selectShot('B');
+ f.write.resolve();f.read.resolve(f.saved);await f.job;
+ assert.deepEqual(f.writes,[]);assert.deepEqual(f.events,[]);assert.deepEqual(f.messages,[]);assert.equal(f.s.selectedShot.id,'B');
+});
+for(const view of ['same shot','other shot','closed'])test(`confirmed history review is queued once for the original shot (${view})`,async()=>{
+ const f=pendingHistoryReview();await flush();
+ assert.deepEqual(f.writes,[['/shots/A%2F1',{annotations:f.saved.annotations}]]);
+ if(view==='other shot'){await f.c.selectShot('B');f.d.get('tastingNotes').value='B draft'}
+ if(view==='closed')f.s.historySequence++;
+ f.write.resolve();f.read.resolve(f.saved);await f.job;
+ assert.deepEqual(f.reads,view==='other shot'?['A/1','B','A/1']:['A/1','A/1']);
+ assert.deepEqual(f.events,[[f.saved,'assessment_saved',f.client]]);
+ assert.deepEqual(f.messages,view==='same shot'?[['ratingSaved']]:[]);
+ assert.deepEqual(f.renders,view==='closed'?[]:[view==='other shot'?'B':'A/1']);
+ if(view==='other shot'){assert.equal(f.s.selectedShot.id,'B');assert.equal(f.d.get('tastingNotes').value,'B draft')}
+ if(view==='same shot')assert.equal(f.s.selectedShot,f.saved);
+});
+for(const mismatch of ['id','espressoNotes','enjoyment','offline'])test(`unconfirmed history review after selection is not reported (${mismatch})`,async()=>{
+ const f=pendingHistoryReview();await flush();f.write.resolve();await flush();
+ assert.deepEqual(f.reads,['A/1','A/1']);await f.c.selectShot('B');
+ if(mismatch==='offline')f.read.reject(Error('offline'));
+ else{
+  if(mismatch==='id')f.saved.id='B';else f.saved.annotations[mismatch]=null;
+  f.read.resolve(f.saved);
+ }
+ await f.job;
+ assert.deepEqual(f.events,[]);assert.deepEqual(f.messages,[]);assert.deepEqual(f.renders,['B']);assert.equal(f.s.selectedShot.id,'B');
+});
+for(const phase of ['write','readback'])test(`changing servers during history ${phase} never reports the previous server's review`,async()=>{
+ const f=pendingHistoryReview();await flush();assert.equal(f.writes.length,1);
+ if(phase==='readback'){f.write.resolve();await flush()}
+ const newReads=[];f.c.client={shot:async id=>{newReads.push(id);return f.saved}};
+ f.write.resolve();f.read.resolve(f.saved);await f.job;
+ assert.deepEqual(newReads,[]);assert.deepEqual(f.reads,phase==='write'?['A/1']:['A/1','A/1']);
+ assert.deepEqual(f.events,[]);assert.deepEqual(f.messages,[]);assert.deepEqual(f.renders,[]);
+});
+test('reconnect drops old loading indicators, and a different address drops device context',async()=>{
+ for(const same of [true,false]){
+  const d=dom(),s={baseUrl:'http://a.invalid',scaleBusy:true,scaleTimerBusy:true,loadingFinishedId:'one',workflow:{},machineInfo:{GHC:false},info:{old:true},settings:{old:true},connectSequence:0};
+  d.get('scalePanelMessage').textContent='loading';
+  const c=vm.createContext({s,$:d.get,URL,window:{},displayManager:null,client:{close(){}},render(){},status(){},explainError:String,
+   DecaidClient:class{constructor(){throw Error('offline')}},dirty:()=>false,hotWaterDirty:()=>false});
+  vm.runInContext(['setScalePanelMessage','connect'].map(productionFunction).join('\n'),c);
+  await c.connect(same?s.baseUrl:'http://b.invalid');
+  assert.equal(s.loadingFinishedId,null);assert.equal(d.get('scalePanelMessage').textContent,'');
+  assert.equal(Boolean(s.workflow),same);assert.equal(Boolean(s.machineInfo),same);assert.equal(Boolean(s.info),same);
+ }
 });

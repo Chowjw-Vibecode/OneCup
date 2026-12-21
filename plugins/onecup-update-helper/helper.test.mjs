@@ -79,7 +79,7 @@ test('only the two exact release paths can be signed; a LAN API or redirected he
   for(const url of ['https://example.org/x.zip',target.url+'?x=1',target.url.replace('OneCup','Other'),target.url.replace('0.2.45.zip','x.zip')]){
     await assert.rejects(preparePairedInstall(context,{...target,url},{keys:async()=>pair,fetchImpl:()=>n++}));
   }
-  await assert.rejects(preparePairedInstall({...context,apiUrl:'http://192.168.1.10:8080'},target,{keys:async()=>pair,fetchImpl:()=>n++}));
+  await assert.rejects(preparePairedInstall({...context,apiUrl:'http://192.0.2.22:8080'},target,{keys:async()=>pair,fetchImpl:()=>n++}));
   assert.equal(n,0);
   await assert.rejects(preparePairedInstall(context,target,{keys:async()=>pair, fetchImpl:async(_url,init)=>{
     assert.equal(init.method,'GET');assert.equal(init.redirect,'error');return{redirected:true,url:'https://elsewhere.invalid'};
@@ -93,7 +93,7 @@ test('concurrent signed requests and an ambiguous native timeout never cause a d
   // Capture the accepted request before the next asynchronous poll.
   while(!reject)await turn();
   assert.equal(f.call('POST',f.packets.find(x=>x.method==='POST').payload).status,403);
-  const second=await f.prepare();await assert.rejects(second,err=>err.status===409);
+  const second=await f.prepare();await assert.rejects(second,err=>err.status===409 && err.details.attempt===send.attempt && err.details.version && err.details.source==="china");
   reject(Error('unknown'));
   await assert.rejects(pending,/Unconfirmed update/);
   const third=await f.prepare();await assert.rejects(third,err=>err.status===409);
@@ -332,4 +332,10 @@ test('after reopening, a recovered receipt can confirm that the native installer
     assert.equal(f.signedPosts,2);
     assert.equal(updater.status.phase,'reload_pending');
   } finally {updater.dispose();}
+});
+
+test('native download error with extra fields is not exposed as download-only proof',async()=>{
+  const f=fixture({write:async()=>({status:500,body:JSON.stringify({error:"Couldn't install the skin. Check your internet connection and try again.",extra:true})})});
+  const submit=await f.prepare();
+  await assert.rejects(submit,e=>e.status===500 && e.details.error===undefined);
 });

@@ -18,7 +18,7 @@ export function pitcherLifecycle(){
 export function mountSteamPitcher(api){
  let lifecycle=pitcherLifecycle(),owner=api.client,ownerBase=api.client?.base||api.client?.baseUrl;
  const overlay=document.createElement('div');overlay.className='steam-pitcher-overlay';overlay.hidden=true;
- overlay.innerHTML='<section class="steam-pitcher-panel" role="dialog" aria-modal="true" aria-labelledby="steamPitcherTitle"><img src="./assets/ceramic/steam-pitcher-approved.png?v=0.2.47" alt=""><div class="steam-pitcher-actions"><button class="steam-pitcher-back" type="button"></button><button class="steam-pitcher-stop" type="button"></button></div><h2 id="steamPitcherTitle"></h2></section>';
+ overlay.innerHTML='<section class="steam-pitcher-panel" role="dialog" aria-modal="true" aria-labelledby="steamPitcherTitle"><img src="./assets/ceramic/steam-pitcher-approved.png?v=0.2.48" alt=""><div class="steam-pitcher-actions"><button class="steam-pitcher-back" type="button"></button><button class="steam-pitcher-stop" type="button"></button></div><h2 id="steamPitcherTitle"></h2></section>';
  document.body.append(overlay);
  const back=overlay.querySelector('.steam-pitcher-back'),stop=overlay.querySelector('.steam-pitcher-stop'),title=overlay.querySelector('h2');
  let stopping=false,fresh=false;
@@ -38,10 +38,10 @@ export function mountSteamPitcher(api){
  back.onclick=()=>{lifecycle.dismiss();overlay.hidden=true;};
  stop.onclick=async()=>{
   syncOwner();
-  if(!isFresh()||api.machineState()!=='steam'||!lifecycle.stop())return;
+  if(api.state.stopPending||!isFresh()||api.machineState()!=='steam'||!lifecycle.stop())return;
   const requestLifecycle=lifecycle,requestOwner=owner,requestBase=ownerBase;
   const current=()=>requestLifecycle===lifecycle&&requestOwner===api.client&&requestBase===(api.client?.base||api.client?.baseUrl);
-  stopping=true;stop.disabled=true;back.disabled=true;
+  stopping=true;stop.disabled=true;
   try{await api.command('stop');if(current()&&!api.state.stopAwaiting&&!api.state.stopPending&&api.machineState()!=='idle')lifecycle.failed();}
   catch{if(current())lifecycle.failed();}
  };
@@ -50,12 +50,17 @@ export function mountSteamPitcher(api){
   const s=api.state,zh=s.language==='zh';fresh=isFresh();
   const phase=s.snapshot.machine?.state?.substate;
   // A rejected stop is reported by the existing command layer. Allow retry.
-  if(fresh&&stopping&&!s.stopPending&&!s.stopAwaiting&&api.machineState()!=='idle')lifecycle.failed();
+  if(fresh&&stopping&&!s.stopPending&&api.machineState()==='steam'){
+   if(s.stopAwaiting)lifecycle.reconnect(); // Keep return intent, allow explicit retry.
+   else lifecycle.failed();
+  }
   const view=lifecycle.update(api.machineState(),phase,fresh);stopping=view.stopping;
   overlay.hidden=!view.visible;
   back.textContent=zh?'‹ 返回':'‹ Back';stop.textContent=stopping?(zh?'正在停止…':'Stopping…'):(zh?'■ 停止蒸汽':'■ Stop steam');
-  title.textContent=zh?'可移走奶缸':'You can remove the pitcher';title.lang=zh?'zh':'en';
-  stop.disabled=!fresh||stopping;back.disabled=stopping;
+  title.textContent=!fresh?(zh?'连接中断，状态未知':'Disconnected · status unknown'):
+   s.stopAwaiting?(zh?'停止未确认':'Stop unconfirmed'):
+   zh?'可移走奶缸':'You can remove the pitcher';title.lang=zh?'zh':'en';
+  stop.disabled=!fresh||stopping||Boolean(s.stopPending);back.disabled=false;
   if(view.returnAfterStop&&s.modal==='ceramicSteamDialog')api.closeDialog();
  }};
 }

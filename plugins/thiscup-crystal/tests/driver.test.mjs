@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
+import {createGrinderClient} from '../../../skin/grinder.js';
 
 const SERVICE='7fa2d10c-12f3-4b9e-9d77-1a9b65432100';
 const KEYS={motorRpm:'01',feedRpm:'02',bootSign:'03',sysState:'04',servoAngle:'05',targetAngle:'06'};
@@ -359,3 +360,52 @@ test('applying a sub-minimum setting is permitted without authorizing grinding',
   assert.equal(f.gatt.values.targetAngle, 9);
   assert.equal(f.gatt.starts().length, 0);
 });
+
+for(const kind of ['stop','readAll']){
+  test(kind+' receipt identifies the accepting plugin instance and operation',async()=>{
+    const f=await fixture();await f.connect();
+    const receipt=f.http(kind).result;
+    const record=await f.completion(receipt.operationId);
+    assert.ok(f.state().commandFence.instanceId);
+    assert.deepEqual(receipt,{operationId:record.id,status:'accepted',instanceId:f.state().commandFence.instanceId,kind});
+    assert.equal(record.kind,kind);
+    assert.equal(record.status,'done');
+  });
+
+  for(const change of ['restart','wrong instance','wrong kind','wrong record']){
+    test(kind+' after reload: '+change,async()=>{
+      let f=await fixture();await f.connect();
+      const posts=[];
+      const client=createGrinderClient({baseUrl:'http://fixture.invalid',fetchImpl:async(url,options)=>{
+        if(options.method==='GET'){
+          const state=f.state();
+          if(change==='wrong record'&&state.operations.length)state.operations[0].kind='apply';
+          return Response.json(state);
+        }
+        const {commandId,params}=JSON.parse(options.body);
+        posts.push(commandId);
+        assert.deepEqual(params,{deviceId:f.state().deviceId});
+        const reply=f.http(commandId,params);
+        await f.completion(reply.result.operationId);
+        if(change==='wrong instance')reply.result.instanceId='other';
+        if(change==='wrong kind')reply.result.kind='apply';
+        return Response.json(reply);
+      }});
+      const old=await client.getState();
+      f.plugin.onUnload();
+      f=await fixture();await f.connect();
+      const current=f.state();
+      assert.equal(current.deviceId,old.deviceId);
+      assert.notEqual(current.commandFence.instanceId,old.commandFence.instanceId);
+      if(change==='restart'){
+        const confirmed=await client[kind]();
+        assert.equal(confirmed.commandFence.instanceId,current.commandFence.instanceId);
+        assert.equal(confirmed.operations[0].status,'done');
+      }else{
+        await assert.rejects(client[kind](),{code:'receipt_mismatch'});
+      }
+      assert.deepEqual(posts,[kind]);
+      assert.equal(f.gatt.starts().length,0);
+    });
+  }
+}

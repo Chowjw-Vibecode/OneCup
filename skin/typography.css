@@ -3,21 +3,21 @@
    page styles; this file only owns families, weights and measured type sizes. */
 @font-face {
   font-family: 'OneCup Noto Serif SC';
-  src: url('./assets/fonts/notoserifsc/NotoSerifSC-Variable.woff2?v=0.2.47') format('woff2');
+  src: url('./assets/fonts/notoserifsc/NotoSerifSC-Variable.woff2?v=0.2.48') format('woff2');
   font-style: normal;
   font-weight: 200 900;
   font-display: swap;
 }
 @font-face {
   font-family: 'OneCup Source Serif 4';
-  src: url('./assets/fonts/sourceserif4/SourceSerif4-Variable.woff2?v=0.2.47') format('woff2');
+  src: url('./assets/fonts/sourceserif4/SourceSerif4-Variable.woff2?v=0.2.48') format('woff2');
   font-style: normal;
   font-weight: 200 900;
   font-display: swap;
 }
 @font-face {
   font-family: 'OneCup Noto Sans SC';
-  src: url('./assets/fonts/notosanssc/NotoSansSC-Variable.woff2?v=0.2.47') format('woff2');
+  src: url('./assets/fonts/notosanssc/NotoSansSC-Variable.woff2?v=0.2.48') format('woff2');
   font-style: normal;
   font-weight: 100 900;
   font-display: swap;
@@ -329,6 +329,7 @@ body :is(
   #ceramicWeightPercent,
   #ceramicChartReadout,
   #ceramicCupFlow,
+  #ceramicWaterElapsed,
   .ceramic-steam-clock > strong,
   .ceramic-steam-clock b,
   .gp-live strong

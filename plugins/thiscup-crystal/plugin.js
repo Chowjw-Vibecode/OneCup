@@ -272,7 +272,7 @@ function createPlugin(host) {
           else {error=e.message;phase=null;if(e.code)record.code=e.code;if(kind==='start'||kind==='stop')cancelGrind();finishRecord(record,'error',error);}
         }
       })();
-      task.catch(()=>{});publish();return {operationId:record.id,status:'accepted'};
+      task.catch(()=>{});publish();return {operationId:record.id,status:'accepted',instanceId,kind};
     }
     function retire(owner) {
       if(owner&&link!==owner)return;

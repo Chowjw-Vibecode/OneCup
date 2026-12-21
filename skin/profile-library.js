@@ -1,14 +1,17 @@
-import {profileLibraryData} from './profile-library-data.js?v=0.2.47';
-import {selectedProfileContext,profileExecutionKey} from './client.js?v=0.2.47';
-import {stageLabel} from './stage-labels.js?v=0.2.47';
-import {observeScrollFade,updateScrollFade} from './scroll-fade.js?v=0.2.47';
+import {profileLibraryData} from './profile-library-data.js?v=0.2.48';
+import {selectedProfileContext,profileExecutionKey} from './client.js?v=0.2.48';
+import {stageLabel} from './stage-labels.js?v=0.2.48';
+import {observeScrollFade,updateScrollFade} from './scroll-fade.js?v=0.2.48';
 
 const number = v => v !== null && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v)) ? Number(v) : null;
 const format = v => number(v) === null ? '—' : String(Math.round(Number(v) * 100) / 100);
 const el = (tag, cls = '', text) => {const n = document.createElement(tag);if(cls)n.className = cls;if(text !== undefined)n.textContent = text;return n;};
 const positive = v => number(v) > 0 ? Number(v) : null;
 const stable = value => JSON.stringify(value, (_, v) => v && !Array.isArray(v) && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort(([a],[b]) => a.localeCompare(b))) : v);
-export function referenceMatches(profile, reference) {return !!reference && stable({steps:profile?.steps,target_weight:profile?.target_weight??0,target_volume:profile?.target_volume??0,target_volume_count_start:profile?.target_volume_count_start??0}) === stable({steps:reference.steps,target_weight:reference.target_weight??0,target_volume:reference.target_volume??0,target_volume_count_start:reference.target_volume_count_start??0});}
+export function referenceMatches(profile, reference) {
+  const key=profileExecutionKey(reference);
+  return key!==null&&profileExecutionKey(profile)===key;
+}
 const categories = [['favorites','常用'],['light','浅烘'],['medium','中烘'],['dark','深烘'],['filter','滤杯'],['tea','茶饮'],['cleaning','清洗'],['all','全部'],['community','社区']];
 export function libraryCategory(entry) {
   const p=entry.profile||{},meta=profileLibraryData[p.title];
@@ -80,6 +83,12 @@ export function mountProfileLibrary(api={}) {
 
  let root=null,selected=null,category='all',query='',view='list',sort='name',page='list',scroll=0,focusBefore=null,applying=false,lastKey='';
  const stages=new Map();
+ const shortSource={
+  '上次记录':'Last','保存配方':'Saved','作者参考':'Author','官方参考':'Official',
+  '社区案例':'Case','社区同名':'Match','社区近名':'Similar','社区实杯':'Shot',
+  '名称标示':'Title','作者约值':'Approx.','作者同系列':'Series','社区整理':'Digest',
+  '官方示例':'Example','作者转述':'Quoted','社区改版':'Remix',
+ };
  let guideReturnScroll=0;
  let previousInputs;
  let fadeCleanups=[];
@@ -194,7 +203,8 @@ export function mountProfileLibrary(api={}) {
    const amount=recipe.dose?`${format(recipe.dose)} → ${format(recipe.yield)} ${recipe.yieldUnit}`
      : recipe.yield?`${format(recipe.yield)} ${recipe.yieldUnit}`:'—';
    const ratio=recipe.dose&&recipe.yield?'1:'+format(recipe.yield/recipe.dose)+' · ':'';
-   values.append(el('strong','',amount),el('small','',ratio+recipe.source));
+   const source=language()==='en'?shortSource[recipe.source]||recipe.source:recipe.source;
+   values.append(el('strong','',amount),el('small','',ratio+source));
    row.append(name,mini,values,el('span','pl-arrow','›'));
    content.append(row);
   }
@@ -208,8 +218,9 @@ export function mountProfileLibrary(api={}) {
  fill();items.scrollTop=scroll;trackScrollFade(items);
  }
  function render(resetScroll=false){clearScrollFades();if(!root)return;const previous=root.querySelector('.pl-profiles');if(resetScroll)scroll=0;else if(previous)scroll=previous.scrollTop;root.replaceChildren();
+ lastKey=takeRefreshKey();
  root.classList.toggle('pl-reading',page==='info');
- const header=el('header','pl-header');const brand=el('img','pl-brand');brand.src=new URL('./assets/ceramic/onecup-brand.svg?v=0.2.47',import.meta.url).href;brand.alt='这一杯 · OneCup';const actions=el('div','water-header-actions');const closeBtn=button('×',dismiss,'pl-close');closeBtn.setAttribute('aria-label','关闭');actions.append(el('onecup-water'),closeBtn);header.append(brand,el('h1','',page==='info'?'方案介绍':'选择方案'),actions);root.append(header);
+ const header=el('header','pl-header');const brand=el('img','pl-brand');brand.src=new URL('./assets/ceramic/onecup-brand.svg?v=0.2.48',import.meta.url).href;brand.alt='这一杯 · OneCup';const actions=el('div','water-header-actions');const closeBtn=button('×',dismiss,'pl-close');closeBtn.setAttribute('aria-label','关闭');actions.append(el('onecup-water'),closeBtn);header.append(brand,el('h1','',page==='info'?'方案介绍':'选择方案'),actions);root.append(header);
  if(page==='info'&&current()){
   const main=el('main','pl-main');
   renderIntroduction(main,current());
@@ -230,7 +241,7 @@ export function mountProfileLibrary(api={}) {
    scroll=0;
   }
   focusBefore=document.activeElement;
-  if(!root){root=el('div','onecup-profile-library');root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','选择方案');root.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();back();}if(e.key==='Tab'){const nodes=[...root.querySelectorAll('button:not(:disabled),input,select')].filter(n=>n.getClientRects().length);const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}});document.body.append(root);}selected=entry&&entries().find(e=>e.id===entry.id)||null;page=selected?'detail':'list';render();lastKey=takeRefreshKey();root.querySelector('button')?.focus();}
+  if(!root){root=el('div','onecup-profile-library');root.setAttribute('role','dialog');root.setAttribute('aria-modal','true');root.setAttribute('aria-label','选择方案');root.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();back();}if(e.key==='Tab'){const nodes=[...root.querySelectorAll('button:not(:disabled),input,select')].filter(n=>n.getClientRects().length);const first=nodes[0],last=nodes.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}});document.body.append(root);}selected=entry&&entries().find(e=>e.id===entry.id)||null;page=selected?'detail':'list';render();root.querySelector('button')?.focus();}
  function refresh(){if(!root)return;const next=takeRefreshKey();if(next===lastKey)return;lastKey=next;const guideScroll=root.querySelector('.pl-guide')?.scrollTop||0,infoScroll=root.querySelector('.pl-info-body')?.scrollTop||0;if(selected)selected=current();if(!selected&&page!=='list')page='list';render();const guide=root.querySelector('.pl-guide'),info=root.querySelector('.pl-info-body');if(guide)guide.scrollTop=guideScroll;if(info)info.scrollTop=infoScroll;}
  return {open,refresh,close,destroy:close};
 }

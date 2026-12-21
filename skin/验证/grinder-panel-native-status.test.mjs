@@ -51,7 +51,7 @@ test('原生仍连接中，插件提前出现link但未确认时保持连接中'
 
 function recoveryFixture({failure='connection failed'}={}){
  const calls=[],context=vm.createContext({
-  disposed:false,initializing:false,switchingDevice:false,polling:false,api:{listDevices(){}},activeDeviceId:'same-grinder',
+  disposed:false,initializing:false,switchingDevice:false,polling:false,deviceRevision:1,pollFailure:'',api:{listDevices(){}},activeDeviceId:'same-grinder',
   state:{deviceId:'same-grinder',connected:false,state:'unknown',observation:'unknown'},
   connectionFailure:'connection failed',failure,busy:false,startRequested:false,note:'connecting',
   syncDeviceSettings:()=>false,connectionNote:()=> 'connected',render:passive=>calls.push(passive),
@@ -87,9 +87,29 @@ test('后来的非连接动作即使与连接错误文案相同，恢复后也�
  f.context.acceptState({deviceId:'same-grinder',connected:true,state:'idle',observation:'ready'});
  assert.equal(f.context.failure,'connection failed');assert.equal(f.context.connectionFailure,'');
 });
-test('后来的状态读取错误即使与连接错误文案相同，恢复后也不清除',async()=>{
- const f=recoveryFixture();f.context.api.getState=async()=>{throw Error('connection failed')};
- await f.context.refresh();
+test('主动读取失败的文案即使与连接错误相同，恢复后也不清除',async()=>{
+ const f=recoveryFixture();
+ await f.context.action('reading',async()=>{throw Error('connection failed')});
  f.context.acceptState({deviceId:'same-grinder',connected:true,state:'idle',observation:'ready'});
  assert.equal(f.context.failure,'connection failed');assert.equal(f.context.connectionFailure,'');
+});
+test('轮询失败不覆盖停止错误，设备恢复时只清掉轮询提示',async()=>{
+ const f=recoveryFixture({failure:'stop rejected'});f.context.connectionFailure='';
+ f.context.api.getState=async()=>{throw Error('poll failed')};
+ await f.context.refresh();
+ assert.equal(f.context.failure,'stop rejected');assert.equal(f.context.pollFailure,'poll failed');
+ f.context.acceptState({deviceId:'same-grinder',connected:true,state:'idle',observation:'ready'});
+ assert.equal(f.context.failure,'stop rejected');assert.equal(f.context.pollFailure,'');
+});
+test('普通轮询错误随新状态恢复，换机前未完成的读取失败不带到新机',async()=>{
+ const f=recoveryFixture({failure:''});f.context.connectionFailure='';
+ f.context.api.getState=async()=>{throw Error('poll failed')};await f.context.refresh();
+ assert.equal(f.context.pollFailure,'poll failed');assert.equal(f.context.failure,'');
+ f.context.acceptState({deviceId:'same-grinder',connected:true,state:'unknown',observation:'checking',observationReason:'socket_open'});
+ assert.equal(f.context.pollFailure,'poll failed');
+ f.context.acceptState({deviceId:'same-grinder',connected:true,state:'idle',observation:'ready'});
+ assert.equal(f.context.pollFailure,'');
+ let reject;f.context.api.getState=()=>new Promise((_,fail)=>{reject=fail;});
+ const request=f.context.refresh();f.context.deviceRevision++;reject(Error('old device'));await request;
+ assert.equal(f.context.pollFailure,'');assert.equal(f.context.failure,'');
 });

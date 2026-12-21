@@ -23,7 +23,8 @@
 /* Physical coffee operations must remain stoppable above a grinder overlay. */
 .gp-machine-stop{position:absolute;z-index:10;top:1.5vh;left:50%;transform:translateX(-50%);min-height:7vh;min-width:22vw;padding:.6vh 1.4vw;border:1px solid #e5a17e;border-radius:1.5vw;background:linear-gradient(120deg,#ffbb94,#f59a6c);color:#10334a;font:600 clamp(17px,1.7vw,32px) var(--font-ui,Georgia,serif);cursor:pointer;touch-action:manipulation}
 .gp-machine-stop[hidden]{display:none}
-.gp-machine-active .gp-header h2{visibility:hidden}
+.gp-machine-active .gp-header h2,
+.gp-machine-active .gp-subview .gp-subheader h3{visibility:hidden}
 
 /* Approved grinder board: measurements use its 1586 px canvas. The ceramic
    surfaces are CSS; the existing cropped burr illustration stays decorative. */
@@ -156,7 +157,7 @@
 .gp-dialog .gp-subview .gp-subheader h3{grid-column:2;grid-row:1;text-align:center;margin:0;font-size:clamp(22px,2.3cqw,36px)}
 .gp-dialog .gp-subview .gp-subheader>.gp-back{grid-column:1;grid-row:1;justify-self:start;margin:0;min-height:48px;padding:.6cqw 1.4cqw;border:1px solid #dedacf;border-radius:2.4cqw;background:linear-gradient(145deg,#fffefa,#f4f0e8);box-shadow:inset 0 2px 2px white,0 2px 3px #46372120;font-size:clamp(17px,1.6cqw,25px)!important}
 .gp-dialog .gp-subview .gp-subheader .water-header-actions>:is(.gp-button,.gp-stop){margin:0;min-height:48px;padding:.6cqw 1.4cqw;border-radius:1.4cqw;background:linear-gradient(145deg,#fffefa,#f4f0e8);box-shadow:inset 0 2px 2px #fff,0 2px 3px #46372120;font-size:clamp(17px,1.5cqw,24px)!important}
-.gp-dialog .gp-subview>.gp-feedback{position:static;max-width:100%;text-align:left;white-space:normal;min-height:0}
+.gp-dialog .gp-subview>.gp-feedback{position:static;flex:none;line-height:1.4;max-width:100%;text-align:left;white-space:normal;min-height:0}
 .gp-dialog .gp-empty{align-self:center;grid-column:1/-1;padding:6vh 2vw;text-align:center;margin:auto;color:#526c7e}
 .gp-dialog .gp-empty strong{display:block;font-size:clamp(23px,2.3cqw,36px);font-weight:600;color:#10334a}
 .gp-dialog .gp-empty p{font:clamp(16px,1.4cqw,22px)/1.6 var(--font-caption,system-ui);margin:1.4cqw 0}

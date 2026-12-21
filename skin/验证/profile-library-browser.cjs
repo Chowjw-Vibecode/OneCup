@@ -1,5 +1,5 @@
 // Local browser self-check; all non-local requests and real device writes are blocked.
-const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'/Users/JW/.codex/skills/huashu-design/node_modules/playwright-core');const assert=require('node:assert/strict');const fs=require('node:fs');
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright-core');const assert=require('node:assert/strict');const fs=require('node:fs');
 const origin=process.env.ONECUP_TEST_ORIGIN||'http://127.0.0.1:18999',out=process.env.ONECUP_TEST_OUTPUT||'/tmp/onecup-library-check';fs.mkdirSync(out,{recursive:true});
 (async()=>{const b=await chromium.launch({executablePath:process.env.CHROME_PATH||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});const results=[];
 for(const language of ['zh','en'])for(const [width,height]of [[1007,602],[1340,800],[390,844]]){const p=await b.newPage({viewport:{width,height}}),errors=[];p.on('pageerror',e=>errors.push(e.message));await p.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());await p.addInitScript(()=>{window.WebSocket=class {close(){}};});await p.goto(origin);await p.waitForFunction(()=>window.profileLibrary&&window.thisCup);
@@ -25,7 +25,7 @@ if(width>820){
  },language);
  const online=p.locator('#onlineProfileHost');
  await online.waitFor({state:'visible'});
- await p.waitForFunction(()=>document.querySelector('.flavor-wheel-overlay iframe')?.contentDocument?.documentElement.dataset.theme==='dark');
+ await p.waitForFunction(()=>document.querySelector('.flavor-wheel-overlay iframe')?.contentDocument?.documentElement?.dataset.theme==='dark');
  for(const theme of ['light','dark']){
   await p.evaluate(value=>document.documentElement.dataset.theme=value,theme);
   assert.equal(await online.getAttribute('data-theme'),theme);
@@ -59,6 +59,11 @@ await p.screenshot({path:`${out}/intro-${width}-${language}.png`});
 await body.evaluate(el=>el.scrollTop=el.scrollHeight);
 assert(await body.evaluate(el=>el.scrollTop)>0);assert.deepEqual(await host.locator('.pl-info-heading').boundingBox(),headingBefore);
 assert(await body.evaluate(el=>el.scrollTop+el.clientHeight>=el.scrollHeight-1));
-await host.getByRole('button',{name:language==='en'?/Back to profile/:/返回方案/}).click();await host.getByRole('button',{name:language==='en'?/Use this profile/:/使用此方案/}).click();await host.waitFor({state:'detached'});assert.equal(await p.evaluate(()=>libraryWrites.length),1);assert.equal(await p.evaluate(()=>libraryWrites[0].profile.target_weight),36);
+await host.getByRole('button',{name:language==='en'?/Back to profile/:/返回方案/}).click();
+const apply=host.getByRole('button',{name:language==='en'?/Use this profile/:/使用此方案/});
+assert(await apply.isDisabled(),'No service context yet');
+await p.evaluate(()=>{thisCup.state.info={fullVersion:'fixture'};thisCup.render()});
+assert(await apply.isEnabled(),'Ready after the service context arrives');
+await apply.click();await host.waitFor({state:'detached'});assert.equal(await p.evaluate(()=>libraryWrites.length),1);assert.equal(await p.evaluate(()=>libraryWrites[0].profile.target_weight),36);
 assert.deepEqual(errors,[]);results.push({viewport:[width,height],language,passed:true});await p.close();}
 await b.close();fs.writeFileSync(out+'/browser-results.json',JSON.stringify(results,null,2));console.log(JSON.stringify(results));})().catch(e=>{console.error(e);process.exit(1)});

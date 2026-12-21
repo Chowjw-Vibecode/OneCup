@@ -1,7 +1,8 @@
-import {profileLibraryData} from './profile-library-data.js?v=0.2.47';
-import {stageLabel} from "./stage-labels.js?v=0.2.47";
-import {guardDismissClick} from './dismiss-guard.js?v=0.2.47';
-import {observeScrollFade} from './scroll-fade.js?v=0.2.47';
+import {referenceMatches} from './profile-library.js?v=0.2.48';
+import {profileLibraryData} from './profile-library-data.js?v=0.2.48';
+import {stageLabel} from "./stage-labels.js?v=0.2.48";
+import {guardDismissClick} from './dismiss-guard.js?v=0.2.48';
+import {observeScrollFade} from './scroll-fade.js?v=0.2.48';
 
 const numeric = value => value === null || value === undefined || value === '' || typeof value === 'boolean' || !Number.isFinite(Number(value)) ? null : Number(value);
 const format = value => numeric(value) === null ? '—' : String(Math.round(Number(value) * 100) / 100);
@@ -37,13 +38,15 @@ export function profileIntroModel(workflow = {}, language = 'zh') {
   const summary = library?.guide?.summary ??
     (Object.hasOwn(summaries, title) && stages.map(s => s.kind).join(',') === 'flow,pressure,flow,flow' ? summaries[title] : '');
   let description = language === 'zh' ? summary || (/\p{Script=Han}/u.test(notes) ? notes : '') : notes;
-  if (!description) {
+  const different=library&&!referenceMatches(p,library.referenceProfile);
+  if (different || !description) {
     if (stages.length === 2 && stages[0].kind === 'pressure' && stages[1].kind === 'flow') {
       description = words(language, '前段以压力控制，后段转为流量控制。', 'Pressure control first, followed by flow control.');
     } else if (stages.length) {
       description = words(language, `当前方案有 ${stages.length} 个阶段。各段控制方式和目标见右侧。`, 'The stage settings are shown on the right.');
     } else description = words(language, '此方案没有可显示的分段数据。', 'Stage data is not available for this profile.');
   }
+  if(different)description=words(language,'当前参数与曲线库参考版不同。','Settings differ from the library reference. ')+description;
   return {title, dose, target, ratio: dose > 0 && target > 0 ? target / dose : null,
     description, originalNotes: notes === description ? '' : notes, stages};
 }
@@ -128,16 +131,13 @@ export function mountProfileIntro(api) {
   }
   async function showReferenceShot(activeScreen, activeWorkflow, activeClient) {
     if (!activeClient?.history || !activeClient?.shot || !api.renderIntroShot) return;
-    const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])])) : value;
-    const signature = profile => JSON.stringify(canonical({steps:profile?.steps, target_weight:profile?.target_weight, target_volume:profile?.target_volume}));
     const request = ++referenceRequest;
-    const expected = signature(activeWorkflow.profile);
     const expectedWorkflow = JSON.stringify(activeWorkflow);
     try {
       const sameWorkflow = workflow => {
         const a = activeWorkflow.context, b = workflow?.context;
         return workflow?.profile?.title === activeWorkflow.profile.title &&
-          signature(workflow.profile) === expected &&
+          referenceMatches(workflow.profile,activeWorkflow.profile) &&
           numeric(a?.targetDoseWeight) !== null &&
           numeric(a?.targetYield) !== null &&
           numeric(a.targetDoseWeight) === numeric(b?.targetDoseWeight) &&

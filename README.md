@@ -8,7 +8,8 @@
 
 | 下载内容 | 国内下载 | GitHub 下载 | 安装说明 |
 | --- | --- | --- | --- |
-| **OneCup 皮肤 0.2.47** | [发行页](https://gitee.com/chowjw/OneCup/releases/tag/v0.2.47) · [皮肤 ZIP](https://gitee.com/chowjw/OneCup/releases/download/v0.2.47/onecup-0.2.47.zip) | [皮肤 ZIP](https://github.com/Chowjw-Vibecode/OneCup/releases/download/v0.2.47/onecup-0.2.47.zip) | [皮肤安装](#安装) |
+| **OneCup 皮肤 0.2.48** | [发行页](https://gitee.com/chowjw/OneCup/releases/tag/v0.2.48) · [皮肤 ZIP](https://gitee.com/chowjw/OneCup/releases/download/v0.2.48/onecup-0.2.48.zip) | [皮肤 ZIP](https://github.com/Chowjw-Vibecode/OneCup/releases/download/v0.2.48/onecup-0.2.48.zip) | [皮肤安装](#安装) |
+| **更新助手 1.0.3** | [助手 ZIP](https://gitee.com/chowjw/OneCup/releases/download/v0.2.48/onecup-update-helper.reaplugin.zip) | [助手 ZIP](https://github.com/Chowjw-Vibecode/OneCup/releases/download/v0.2.48/onecup-update-helper.reaplugin.zip) | [配对与自动更新](#开启自动更新) |
 | **小方 · CRYSTAL 磨豆机插件** | [国内发行页](https://gitee.com/chowjw/decaid-plugin-crystal-grinder/releases) | [最新正式版](https://github.com/Chowjw-Vibecode/decaid-plugin-crystal-grinder/releases/latest) · [插件 ZIP](https://github.com/Chowjw-Vibecode/decaid-plugin-crystal-grinder/releases/latest/download/thiscup-crystal.reaplugin.zip) | [插件安装与入口](https://github.com/Chowjw-Vibecode/decaid-plugin-crystal-grinder#下载与安装) |
 
 ## 设计思路
@@ -50,17 +51,24 @@
 
 ## 安装
 
-1. 下载皮肤包 **onecup-0.2.47.zip**，保留 ZIP 格式，在 Decaid 的皮肤管理中安装并选用「这一杯 · OneCup」。
+1. 下载皮肤包 **onecup-0.2.48.zip**，保留 ZIP 格式，在 Decaid 的皮肤管理中安装并选用「这一杯 · OneCup」。
 2. 使用蓝牙秤时，在准备页打开「蓝牙秤」，选择要连接的秤。连接和自动恢复由 Decaid 管理，皮肤同步显示当前主秤及辅助秤状态。
 3. 需要联动小方或 Crystal 磨豆机时，请安装[独立磨豆机插件](https://github.com/Chowjw-Vibecode/decaid-plugin-crystal-grinder#下载与安装)。推荐 **Plugins → Plugin actions → Install plugin → GitHub Release**：Repository 填 `Chowjw-Vibecode/decaid-plugin-crystal-grinder`，Asset name 填 `thiscup-crystal.reaplugin.zip` 或留空，并开启 Decaid 自动检查更新。国内手装请从发行页最新正式版下载 `thiscup-crystal.reaplugin.zip`；皮肤更新不替换控制器。已断开的设备若暂未被 Decaid 发现，进入「更换磨豆机 → 扫描设备」，找到后再明确连接。
 
 ### 开启自动更新
 
-从 0.2.44 或更早版本升级时，先在 Decaid 的皮肤管理里覆盖安装 **onecup-0.2.47.zip**。想开启自动更新，再下载本版发行附件 **onecup-update-helper.reaplugin.zip**，在原生插件管理安装、批准扩展管理权限，打开助手的「Auto-load on startup（启动时自动加载）」开关，再点「Load（加载）」。随后在 OneCup 设置点「复制配对公钥」，到原生插件管理的「OneCup 更新助手」设置里粘贴并保存。第一次完成配对后，皮肤按每小时检查，在空闲且评价已保存时安装更新。
+从 0.2.44 或更早版本升级时，先在 Decaid 的皮肤管理里覆盖安装 **onecup-0.2.48.zip**。想开启自动更新，再下载本版发行附件 **onecup-update-helper.reaplugin.zip**，在原生插件管理安装、批准扩展管理权限，打开助手的「Auto-load on startup（启动时自动加载）」开关，再点「Load（加载）」。随后在 OneCup 设置点「复制配对公钥」，到原生插件管理的「OneCup 更新助手」设置里粘贴并保存。第一次完成配对后，皮肤按每小时检查，在空闲且评价已保存时安装更新。
 
 也可继续在 Decaid 原生皮肤管理中手动覆盖安装新版。[配对步骤与权限说明](plugins/onecup-update-helper/README.md)
 
 [本版更新说明](https://gitee.com/chowjw/OneCup/releases) · [皮肤源码](skin) · [磨豆机插件独立仓库](https://github.com/Chowjw-Vibecode/decaid-plugin-crystal-grinder)
+
+## 0.2.48
+
+- 磨豆机插件重载后，停止研磨和读取参数会核对本次操作回执。建议同时升级小方 · CRYSTAL 控制器至 0.2.3。
+- 豆仓校准在清零时也会跟随蓝牙主秤连接和切换。离开品鉴页时，保存中的弹窗会等到保存结束。
+- 热水和蒸汽计时固定显示一位小数。更新助手 1.0.3 改进了安装状态确认。
+- 研磨方案只读写第三版库（v3）。未保存的曲线显示设备当前参数，旧库不再读取，旧记录不迁移、不删除。
 
 ## 0.2.47
 
@@ -154,7 +162,8 @@
 ## 0.2.30 更新
 
 - 品鉴页接入完整风味轮，保留负面词。只用一个放大按钮：点过类别时展开该大类，未点目标时放大全图；直接点选，返回小图保留勾选。确认后仍通过“保存评价”保存，旧风味原值不改。
-- 设置增加“自动更新皮肤”，默认关闭。开启后在原生 Decaid 本机、连接健康、空闲且无未保存修改时检查和安装新版。候选版跟随同一候选频道及较新的正式版，正式版不自动转入候选版；失败不盲目重复安装，读回版本后才等待安全刷新。
+- 设置中的“自动更新皮肤”默认关闭。开启后在原生 Decaid 本机、连接健康、空闲且无未保存修改时检查和安装新版。配对助手仅支持正式版之间的升级。未配对的原生安装通道允许候选版跟随同一候选频道及较新的正式版，正式版不自动转入候选版。安装结果未确认时不重复提交，读回版本后才等待安全刷新。
+- 若旧助手提示另有安装任务，请先到 Decaid 核对。确认没有安装任务且版本未变时，关闭自动更新，再点“已确认无安装任务，解除等待”。此操作只解除旧助手冲突造成的等待，自动更新保持关闭。无法核实时请勿解除或重复安装。
 - 更新只替换本皮肤目录，不清空方案、豆仓、记录或偏好。Decaid 当前安装接口不是原子替换，复制失败可能需在 Decaid 里手动重装皮肤；软件模拟通过不能替代实际平板更新验收。
 
 风味轮界面预览（1340 × 800 可用区域，两倍像素导出）：

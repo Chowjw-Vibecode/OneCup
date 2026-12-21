@@ -1,5 +1,5 @@
-import {brandMarkup} from "./brand.js?v=0.2.47";
-import {guardDismissClick} from "./dismiss-guard.js?v=0.2.47";
+import {brandMarkup} from "./brand.js?v=0.2.48";
+import {guardDismissClick} from "./dismiss-guard.js?v=0.2.48";
 // Bean inventory is optional. Weighing writes only after explicit confirmation.
 const STORE='/store/thiscup/beans';
 const RECORDS='/store/thiscup-beans';
@@ -135,7 +135,7 @@ export async function recordBeanConsumption(client,{shotId,beanId,dose,shotTimes
  const store=await loadBeanStore(client),bean=store.beans.find(b=>b.id===beanId);
  return {event:confirmed,alreadyRecorded:Boolean(existing),bean,needsCalibration:Boolean(bean?._inventory?.pendingIds.length||bean?._inventory?.insufficient)};
 }
-/** getScale(): {connected, stale, weight, tare: async()=>void}. No implicit device commands. */
+/** getScale(): {client, id, connected, stale, weight, tare: async(check)=>void}. No implicit device commands. */
 export function mountBeans(container,{client,getScale=()=>({connected:false}),selectedId=null,onSelect=()=>{},onClose=()=>{},onError=()=>{},locale='zh'}={}){
  if(!container||!client)throw new Error('Bean container and client required');
  const lang=String(typeof locale==='function'?locale():locale).startsWith('en')?'en':'zh',t=k=>text[lang][k]||k;
@@ -145,7 +145,11 @@ export function mountBeans(container,{client,getScale=()=>({connected:false}),se
  const selectedBean=()=>store.beans.find(b=>b.id===selected)||null;
  const btn=(label,action,cls='',disabled=false)=>`<button type="button" class="${cls}" data-bean-action="${action}" ${disabled?'disabled':''}>${label}</button>`;
  const scale=()=>getScale()||{};
- const scaleReady=()=>{const s=scale();return s.connected&&!s.stale;};
+ const scaleReady=s=>Boolean(s.id&&s.connected&&!s.stale&&Number.isFinite(s.weight));
+ const sameScale=(a,b)=>a.client===b.client&&a.id===b.id&&a.connected===b.connected&&scaleReady(a)===scaleReady(b);
+ function verifyScale(expected){
+  if(disposed||!sameScale(expected,scale()))throw Error(lang==='zh'?'秤状态已变化，请重新确认清零方式':'Scale changed. Confirm how to zero again.');
+ }
  const errorText=e=>text[lang][e.message]||e.message||t('error');
  const weight=b=>Number.isFinite(b?.weight)?`${Number(b.weight).toLocaleString(lang==='zh'?'zh-CN':'en',{maximumFractionDigits:1})}<small> g</small>`:'—';
  function dismiss(){if(disposed)return;disposed=true;clearInterval(scaleTimer);document.removeEventListener('keydown',escapeKey,true);root.remove();onClose();}
@@ -162,16 +166,18 @@ export function mountBeans(container,{client,getScale=()=>({connected:false}),se
   return `<span><small>${t('grossLabel')}</small><b>${number(gross)} <em>g</em></b></span><i>−</i><span><small>${t('bagLabel')}</small><b>${number(bag)} <em>g</em></b></span><i>=</i><span class="beans-net-result"><small>${t('netLabel')}</small><b>${number(net)} <em>g</em></b></span>`;
  }
  function weighing(){
- const online=scaleReady()&&(cal.stage!=='weigh'||Number.isFinite(scale().weight)),mode=cal.mode,stage=cal.stage;
+ const current=scale(),online=scaleReady(current),mode=cal.mode,stage=cal.stage;
  if(stage==='choose')return `<div class="beans-sheet"><h2>${t('choose')}</h2><p>${t('calibrationOrder')}</p><div class="beans-choice">${btn(t('net'),'net','beans-soft')}${btn(t('whole')+'<small>'+t('grossHint')+'</small>','gross','beans-soft')}</div><div class="beans-dialog-actions">${btn(t('cancel'),'cancel')}</div></div>`;
- if(stage==='zero')return `<div class="beans-sheet"><h2>${t(mode==='net'?'netZero':mode==='bag'?'bagZero':'grossZero')}</h2>${!online?`<p>${t('manual')}</p>`:''}<div class="beans-dialog-actions">${btn(t('cancel'),'cancel')}${btn(t(online?'zero':'manualZero'),'zero','beans-primary',busy)}</div></div>`;
+ if(stage==='zero')cal.displayedScale=current;
+ if(stage==='zero')return `<div class="beans-sheet"><h2>${t(mode==='net'?'netZero':mode==='bag'?'bagZero':'grossZero')}</h2>${!online?`<p>${t('manual')}</p>`:''}<div class="beans-dialog-actions">${btn(t('cancel'),'cancel')}${btn(t(online?'zero':'manualZero'),online?'zero':'manualZero','beans-primary',busy)}</div></div>`;
  return `<div class="beans-sheet"><h2>${t(mode==='net'?'putNet':mode==='bag'?'putBag':'putGross')}</h2>${mode==='gross'?`<p>${t('grossHint')}</p>`:''}<p data-scale-note ${online?'hidden':''}>${t('manual')}</p><label class="beans-weight-entry">${t(mode==='bag'?'bagLabel':'weight')} · g<input id="beanWeight" inputmode="decimal" type="number" min="0" max="10000" step="0.1" value="${escape(cal.value)}" placeholder="0.0"></label>${mode==='bag'?`<div class="beans-weight-preview" data-weight-preview aria-live="polite">${weightPreview()}</div>`:''}<div class="beans-dialog-actions beans-reading-actions">${btn(t('rezero'),'rezero')}${btn(t('read'),'read','beans-soft',!online||busy)}</div><div class="beans-dialog-actions">${btn(t('cancel'),'cancel')}${btn(t(mode==='net'?'netSaved':mode==='gross'?'grossSaved':'bagSaved'),'saveWeight','beans-primary',busy)}</div></div>`;
  }
  function render(){
  if(disposed)return;const b=selectedBean();
- root.innerHTML=`<div class="beans-stage"><header><span class="beans-brand">${brandMarkup()}</span><h1>${t('title')}</h1><div class="water-header-actions"><onecup-water></onecup-water>${store.beans.length?btn('＋ '+t('add'),'add','beans-soft',!loaded||busy):''}</div></header><main><article class="beans-card${b?'':' is-empty'}">${b?`${btn('✎ '+t('edit'),'edit','beans-edit',busy)}<h2 class="beans-name${b.name.length>20?' is-long':''}" title="${escape(b.name)}">${escape(b.name)}</h2><p class="beans-description">${escape([b.roast,b.process].filter(Boolean).join(' · '))}</p><p class="beans-date">${b.date?t('dated')+' '+escape(b.date):t('noDate')}</p><svg class="beans-art" viewBox="65 465 525 315" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false"><image href="./assets/ceramic/beans-reference.png?v=0.2.47" x="0" y="0" width="1585" height="992" preserveAspectRatio="none"/></svg><div class="beans-card-actions"><div class="beans-remaining${Number.isFinite(b.weight)?'':' is-unmeasured'}"><span>${t(b.weightKind==='gross'?(b._inventory?.appliedIds?.length?'estimatedGross':'gross'):b._inventory?.appliedIds?.length?'estimated':'remaining')}</span><strong>${weight(b)}</strong>${!Number.isFinite(b.weight)?`<small>${t('unknown')}</small>`:b._inventory?.insufficient||b._inventory?.pendingIds.length?`<small>${t('inventoryCheck')}</small>`:''}</div><div class="beans-weigh-actions">${btn('<svg class="beans-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 5h18a2 2 0 0 1 0 4H7a2 2 0 0 1 0-4ZM11 9l-5 18h20L21 9Z"/><circle cx="16" cy="18" r="5"/><path d="m16 18 2-3"/></svg><span class="beans-action-label">'+t('weigh')+'</span>','weigh','beans-soft',busy)}${b.weightKind==='gross'?btn('<span class="beans-action-label">'+t('bag')+'</span>','bag','beans-soft',busy):Number.isFinite(b.weight)?`<span class="beans-weight-kind">✓ ${t(b.packaging!=null?'deducted':'noneed')}</span>`:''}</div></div>`:`<div class="beans-empty"><h2>${t(loaded?'empty':'loading')}</h2>${loaded?btn(t('start'),'add','beans-primary'):''}</div>`}</article><aside><h2>${t('collection')}</h2>${store.beans.length?`<input class="beans-search" aria-label="${t('search')}" placeholder="${t('search')}" value="${escape(query)}">`:''}<div class="beans-list">${store.beans.filter(b=>b.name.toLowerCase().includes(query.trim().toLowerCase())).map(item=>`<button data-bean-id="${escape(item.id)}" class="${item.id===selected?'selected':''}"><span><b title="${escape(item.name)}">${escape(item.name)}</b><small>${escape([item.roast,item.process].filter(Boolean).join(' · '))}</small></span><span class="beans-list-weight">${Number.isFinite(item.weight)?weight(item):`<small class="beans-unknown-weight">${t('unknown')}</small>`}${item.weightKind==='gross'?`<small class="beans-stock-status">${t(item._inventory?.appliedIds?.length?'estimatedGross':'gross')}</small>`:item._inventory?.appliedIds?.length?`<small class="beans-stock-status">${t('estimated')}</small>`:''}</span>${item.id===selected?'<i>✓</i>':''}</button>`).join('')}</div></aside></main><footer>${btn('‹ '+t('back'),'back')}${btn(t('unlink'),'unlink','beans-unlink')}${btn('✓ '+t('use'),'use','beans-primary',!b||busy)}</footer>${busy?`<div class="beans-busy" role="status">${t('loading')}…</div>`:''}</div>${view!=='main'?`<div class="beans-modal">${view==='form'?form():weighing()}</div>`:''}${error?`<div class="beans-error" role="alert">${escape(error)}${!loaded?btn(t('retry'),'reload'):''}</div>`:''}`;
+ root.innerHTML=`<div class="beans-stage"><header><span class="beans-brand">${brandMarkup()}</span><h1>${t('title')}</h1><div class="water-header-actions"><onecup-water></onecup-water>${store.beans.length?btn('＋ '+t('add'),'add','beans-soft',!loaded||busy):''}</div></header><main><article class="beans-card${b?'':' is-empty'}">${b?`${btn('✎ '+t('edit'),'edit','beans-edit',busy)}<h2 class="beans-name${b.name.length>20?' is-long':''}" title="${escape(b.name)}">${escape(b.name)}</h2><p class="beans-description">${escape([b.roast,b.process].filter(Boolean).join(' · '))}</p><p class="beans-date">${b.date?t('dated')+' '+escape(b.date):t('noDate')}</p><svg class="beans-art" viewBox="65 465 525 315" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false"><image href="./assets/ceramic/beans-reference.png?v=0.2.48" x="0" y="0" width="1585" height="992" preserveAspectRatio="none"/></svg><div class="beans-card-actions"><div class="beans-remaining${Number.isFinite(b.weight)?'':' is-unmeasured'}"><span>${t(b.weightKind==='gross'?(b._inventory?.appliedIds?.length?'estimatedGross':'gross'):b._inventory?.appliedIds?.length?'estimated':'remaining')}</span><strong>${weight(b)}</strong>${!Number.isFinite(b.weight)?`<small>${t('unknown')}</small>`:b._inventory?.insufficient||b._inventory?.pendingIds.length?`<small>${t('inventoryCheck')}</small>`:''}</div><div class="beans-weigh-actions">${btn('<svg class="beans-icon" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 5h18a2 2 0 0 1 0 4H7a2 2 0 0 1 0-4ZM11 9l-5 18h20L21 9Z"/><circle cx="16" cy="18" r="5"/><path d="m16 18 2-3"/></svg><span class="beans-action-label">'+t('weigh')+'</span>','weigh','beans-soft',busy)}${b.weightKind==='gross'?btn('<span class="beans-action-label">'+t('bag')+'</span>','bag','beans-soft',busy):Number.isFinite(b.weight)?`<span class="beans-weight-kind">✓ ${t(b.packaging!=null?'deducted':'noneed')}</span>`:''}</div></div>`:`<div class="beans-empty"><h2>${t(loaded?'empty':'loading')}</h2>${loaded?btn(t('start'),'add','beans-primary'):''}</div>`}</article><aside><h2>${t('collection')}</h2>${store.beans.length?`<input class="beans-search" aria-label="${t('search')}" placeholder="${t('search')}" value="${escape(query)}">`:''}<div class="beans-list">${store.beans.filter(b=>b.name.toLowerCase().includes(query.trim().toLowerCase())).map(item=>`<button data-bean-id="${escape(item.id)}" class="${item.id===selected?'selected':''}"><span><b title="${escape(item.name)}">${escape(item.name)}</b><small>${escape([item.roast,item.process].filter(Boolean).join(' · '))}</small></span><span class="beans-list-weight">${Number.isFinite(item.weight)?weight(item):`<small class="beans-unknown-weight">${t('unknown')}</small>`}${item.weightKind==='gross'?`<small class="beans-stock-status">${t(item._inventory?.appliedIds?.length?'estimatedGross':'gross')}</small>`:item._inventory?.appliedIds?.length?`<small class="beans-stock-status">${t('estimated')}</small>`:''}</span>${item.id===selected?'<i>✓</i>':''}</button>`).join('')}</div></aside></main><footer>${btn('‹ '+t('back'),'back')}${btn(t('unlink'),'unlink','beans-unlink')}${btn('✓ '+t('use'),'use','beans-primary',!b||busy)}</footer>${busy?`<div class="beans-busy" role="status">${t('loading')}…</div>`:''}</div>${view!=='main'?`<div class="beans-modal">${view==='form'?form():weighing()}</div>`:''}${error?`<div class="beans-error" role="alert">${escape(error)}${!loaded?btn(t('retry'),'reload'):''}</div>`:''}`;
  }
  root.addEventListener('input',e=>{
+ if(error&&(e.target.id==='beanWeight'||e.target.closest('#beanForm'))){error='';el('.beans-error')?.remove();}
  if(e.target.matches('.beans-search')){query=e.target.value;const start=e.target.selectionStart;render();el('.beans-search').focus();el('.beans-search').setSelectionRange(start,start);}
  if(e.target.id==='beanWeight'){cal.value=e.target.value;const preview=el('[data-weight-preview]');if(preview)preview.innerHTML=weightPreview();}
  if(e.target.closest('#beanForm'))draft[e.target.name]=e.target.value;
@@ -190,14 +196,38 @@ export function mountBeans(container,{client,getScale=()=>({connected:false}),se
  if(a==='weigh'||a==='bag'){expected=copy(selectedBean());if(!expected||a==='bag'&&expected.weightKind!=='gross')return;cal={mode:a==='bag'?'bag':null,stage:a==='bag'?'zero':'choose',value:''};view='weigh';}
  if(a==='net'||a==='gross'){cal.mode=a;cal.stage='zero';}
  if(a==='rezero'){cal.stage='zero';cal.value='';}
- if(a==='zero'){await task(async()=>{if(scaleReady()){const s=scale();if(typeof s.tare!=='function')throw new Error('zeroFailed');try{await s.tare();}catch{throw new Error('zeroFailed');}}cal.stage='weigh';cal.value='';});return;}
- if(a==='read'){const s=scale();if(!scaleReady()||!Number.isFinite(s.weight))error=t('unavailable');else cal.value=String(s.weight);}
+ if(a==='zero'||a==='manualZero'){
+  if(cal?.stage!=='zero')return;
+  const shown=cal.displayedScale;
+  if(scaleReady(shown)!==(a==='zero'))return;
+  await task(async()=>{
+   const check=()=>verifyScale(shown);
+   check();
+   if(a==='zero'){
+    try{await shown.tare(check)}catch{check();throw new Error('zeroFailed')}
+    check();
+   }
+   cal.stage='weigh';cal.value='';cal.source=shown;
+  });return;
+ }
+ if(a==='read'){const s=scale();if(!scaleReady(s)||!sameScale(cal.source,s))error=t('unavailable');else cal.value=String(s.weight);}
  if(a==='saveWeight'){await task(async()=>{const next=updateBeanWeight(expected,cal.mode,cal.value);next.updatedAt=new Date().toISOString();store=await saveBeanRecord(client,expected,next);view='main';cal=null;});return;}
  render();
  });
  function escapeKey(e){if(e.key!=='Escape'||busy||disposed)return;e.preventDefault();e.stopImmediatePropagation();if(view==='main')close();else{view='main';cal=null;draft=null;error='';render();}}
  document.addEventListener('keydown',escapeKey,true);
  // Refresh availability without replacing the user's partially entered weight or focus.
- const scaleTimer=setInterval(()=>{if(disposed||view!=='weigh'||cal?.stage!=='weigh')return;const online=scaleReady()&&Number.isFinite(scale().weight),read=el('[data-bean-action=read]'),note=el('[data-scale-note]');if(read)read.disabled=!online||busy;if(note)note.hidden=online;},250);
+ const scaleTimer=setInterval(()=>{
+  if(disposed||view!=='weigh')return;
+  if(cal?.stage==='zero'){
+   if(!busy&&!sameScale(cal.displayedScale,scale()))render();
+   return;
+  }
+  if(cal?.stage!=='weigh')return;
+  const current=scale(),online=scaleReady(current)&&sameScale(cal.source,current);
+  const read=el('[data-bean-action=read]'),note=el('[data-scale-note]');
+  if(read)read.disabled=!online||busy;
+  if(note)note.hidden=online;
+ },250);
  render();load();return {close,dismiss,refresh:load};
 }

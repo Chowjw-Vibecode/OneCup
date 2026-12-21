@@ -70,7 +70,7 @@ body[data-ceramic-screen=ready] .ceramic-recipe-title:hover{text-decoration:unde
 .prototype-intro>footer{display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--line);padding:0 1.2vw}
 .prototype-intro>footer button:first-child{font:1.8vw var(--font-ui);padding:1vw;min-height:44px}
 .prototype-intro>footer .primary{width:34%;height:9vh;font:600 2.3vw var(--font-ui)}
-body[data-ceramic-screen=ready] #ceramicCupArt{left:-2.5vw;top:0;width:49.8vw;height:100%;border-radius:0;background-image:url('./assets/ceramic/ready-cup-blue.svg?v=0.2.47');background-size:contain;background-position:left center;background-repeat:no-repeat;mask-image:none}
+body[data-ceramic-screen=ready] #ceramicCupArt{left:-2.5vw;top:0;width:49.8vw;height:100%;border-radius:0;background-image:url('./assets/ceramic/ready-cup-blue.svg?v=0.2.48');background-size:contain;background-position:left center;background-repeat:no-repeat;mask-image:none}
 body[data-ceramic-screen=ready] #stateDetail.ghc-start-hint{justify-content:center;padding-left:0;padding-right:0;width:100%;box-sizing:border-box}
 #profileIntroDialog[hidden]{display:none}
 .prototype-intro-summary{overflow:auto}

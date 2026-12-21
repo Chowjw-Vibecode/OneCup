@@ -45,7 +45,7 @@ export function createPlugin(host) {
       if (result.status !== 200) {
         try {
           const details = JSON.parse(result.body);
-          if (typeof details.error === 'string' && details.error.length <= 350) attempt.error = details.error;
+          if (Object.keys(details).length === 1 && typeof details.error === 'string' && details.error.length <= 350) attempt.error = details.error;
         } catch {}
       }
     } catch { attempt.state = 'unknown'; }
@@ -96,8 +96,10 @@ export function createPlugin(host) {
           {prehash:true,lowS:false,format:'compact'});
       } catch {}
       if (!verified) return reply(403,{code:'signature_rejected'});
-      if (job?.state === 'running' || job?.state === 'unknown')
-        return reply(409,{code:'pending'});
+      if (job?.state === 'running' || job?.state === 'unknown') {
+        consume();
+        return reply(409,{code:'pending',attempt:job.id,version:job.version,source:job.source});
+      }
       const attempt={id:challenge,version:b.version,source:b.source,state:'running'};
       consume(); job=attempt;
       void run(attempt);

@@ -16,8 +16,8 @@ const deferred=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{reso
 
 function domFixture(){
  const ids=new Map(),selectors=new Map();
- class Element{
-  constructor(){this.children=[];this.dataset={};this.style={setProperty(name,value){this[name]=value;}};this.attributes={};this.textContent='';this.value='';this.hidden=false;this.className='';this.classes=new Set();this.classList={toggle:(name,on)=>on?this.classes.add(name):this.classes.delete(name)};}
+ class Element extends EventTarget{
+  constructor(){super();this.children=[];this.dataset={};this.style={setProperty(name,value){this[name]=value;}};this.attributes={};this.textContent='';this.value='';this.hidden=false;this.className='';this.classes=new Set();this.classList={toggle:(name,on)=>on?this.classes.add(name):this.classes.delete(name)};}
   set id(value){this._id=value;ids.set(value,this);}
   get id(){return this._id;}
   setAttribute(name,value){this.attributes[name]=String(value);}
@@ -35,8 +35,8 @@ function domFixture(){
  return {document,get,likes};
 }
 
-function ceramicFixture({language='zh',stored=null}={}){
- const dom=domFixture(),calls=[],notices=[],storage=new Map(),nativeShot={annotations:{espressoNotes:'',enjoyment:null}};
+function ceramicFixture({language='zh',stored=null,sessionStorage={getItem(){return null},setItem(){},removeItem(){}}}={}){
+ const dom=domFixture(),calls=[],notices=[],storage=new Map(),nativeShot={id:'shot-1',annotations:{espressoNotes:'',enjoyment:null}};
  if(stored)storage.set('/store/thiscup/tasting-shot-1',copy(stored));
  const workflow={id:'current-workflow',profile:{title:'Current profile',target_weight:40,steps:[{temperature:93}]},context:{targetDoseWeight:18,targetYield:40,coffeeName:'Current bean'},steamSettings:{duration:40}};
  const runWorkflow={profile:{title:'甜甜萃',target_weight:56,steps:[{temperature:92}]},context:{targetDoseWeight:16,targetYield:56,coffeeName:'Old shot bean'}};
@@ -58,7 +58,7 @@ function ceramicFixture({language='zh',stored=null}={}){
   setWorkflow:w=>{state.workflow=copy(w);state.draft=copy(w);},updateAux:w=>{state.workflow=copy(w);},
   openDialog:id=>{state.modal=id;api.render();},closeDialog:()=>{ui.beforeClose(state.modal);state.modal=null;api.render();},
   openProfiles:()=>calls.push(['openProfiles']),command:action=>calls.push(['command',action])};
- const context=vm.createContext({openFlavorWheel:options=>{flavorOptions=options;flavorHandle={closed:false,close(){flavorHandle.closed=true;options.onClose()}};return flavorHandle;},stageLabel,document:dom.document,structuredClone,guardDismissClick(){},location:{search:"?api=fixture"},sessionStorage:{getItem(){return null},setItem(){},removeItem(){}},paintGauge(){},setGroupHeadHint(){},mountBeans:(_host,options)=>{beansOptions=options;},mountProfileEditor(){}});
+ const context=vm.createContext({openFlavorWheel:options=>{flavorOptions=options;flavorHandle={closed:false,close(){flavorHandle.closed=true;options.onClose()}};return flavorHandle;},stageLabel,document:dom.document,structuredClone,guardDismissClick(){},location:{search:"?api=fixture"},sessionStorage,paintGauge(){},setGroupHeadHint(){},mountBeans:(_host,options)=>{beansOptions=options;},mountProfileEditor(){}});
  vm.runInContext(pitcherSource.replace(/export function /g,'function '),context);
  vm.runInContext(ceramicSource.replace(/^import .*;\n/gm,'').replace('export function mountCeramic','function mountCeramic'),context);
  ui=context.mountCeramic(api);
@@ -480,6 +480,19 @@ test('old host failure does not report error on new host, which is loaded automa
  assert.equal(f.notices.some(([m])=>/已保存|saved/.test(m)),false);
 });
 
+test('closing steam keeps automatic updates paused through the stop-mode write and readback',async()=>{
+ const f=ceramicFixture(),write=deferred(),read=deferred();
+ f.storage.set('/machine/settings',{steamPurgeMode:0});
+ f.get('ceramicTasteSteam').onclick();await flush();
+ f.api.client.post=()=>write.promise;f.api.client.get=()=>read.promise;
+ const x=f.get('ceramicSteamPurge');x.checked=true;
+ const save=x.onchange();await flush();
+ f.ui.beforeClose('ceramicSteamDialog');f.state.modal=null;
+ assert.equal(f.ui.canAutoUpdate(),false);
+ write.resolve();await flush();assert.equal(f.ui.canAutoUpdate(),false);
+ read.resolve({steamPurgeMode:1});await save;assert.equal(f.ui.canAutoUpdate(),true);
+});
+
 test('steam switch locks immediately on socket disconnect before snapshot expires',async()=>{
  const f=ceramicFixture();f.storage.set('/machine/settings',{steamPurgeMode:0});
  f.get('ceramicTasteSteam').onclick();await flush();f.state.connection.connected=false;f.ui.render();
@@ -581,4 +594,68 @@ test('a late timer error cannot replace a newer panel error',async()=>{
  f.writes[0].reject(Error('old timer error'));await timer;
  assert.equal(f.get('scalePanelMessage').textContent,'newer error');
  assert.equal(f.state.scaleTimerBusy,false);
+});
+
+test('慢读间仅修改喜好，保存保留原有笔记、酸甜苦、风味与已解除的豆子关联',async()=>{
+ const f=ceramicFixture(),pending=deferred();await flush();
+ const path='/store/thiscup/tasting-shot-2',saved={shotId:'shot-2',bean:null,flavors:['Apple','Cherry'],acid:2,sweet:4,bitter:1};
+ f.nativeShot.id='shot-2';f.nativeShot.annotations={espressoNotes:'old note',enjoyment:10};
+ f.state.runId='shot-2';f.state.lastShot={id:'shot-2',annotations:copy(f.nativeShot.annotations)};
+ const get=f.api.client.get;f.api.client.get=()=>pending.promise;f.ui.render();f.likes[1].onclick();
+ f.storage.set(path,saved);f.api.client.get=get;pending.resolve(saved);await flush();
+ assert.equal(f.get('ceramicNote').value,'old note');
+ assert.equal(await f.get('ceramicSaveTaste').onclick(),true);
+ assert.deepEqual(f.calls.find(c=>c[0]==='put')[2].annotations,{enjoyment:5});
+ assert.deepEqual(f.storage.get(path),{...saved,note:'old note',like:'neutral'});
+});
+
+test('放弃编辑后取消微调，只改喜好不回写放弃的笔记',async()=>{
+ const f=ceramicFixture();await flush();const input=f.get('ceramicNote');
+ input.value='saved';input.oninput({target:input});await f.get('ceramicSaveTaste').onclick();
+ input.value='discarded';input.oninput({target:input});f.get('ceramicTweak').onclick();
+ await f.document.querySelector('.ceramic-message').onclick({target:{dataset:{choice:'discard'}}});
+ f.api.closeDialog();assert.equal(input.value,'saved');f.likes[1].onclick();await f.get('ceramicSaveTaste').onclick();
+ assert.equal(f.storage.get('/store/thiscup/tasting-shot-1').note,'saved');
+});
+
+test('未选与清除后的首次单击中点可落为3，已拖动的数值不被点击事件重置',async()=>{
+ const f=ceramicFixture();await flush();const target=f.get('ceramicAcid');
+ assert.equal(target.title,'未记录');
+ const tap={target,isPrimary:true,button:0,pointerId:1,clientX:50,clientY:10};
+ target.getBoundingClientRect=()=>({left:0,right:100,top:0,bottom:20});
+ target.onpointerdown(tap);target.onpointercancel();target.onpointerup(tap);assert.equal(target.title,'未记录');
+ target.onpointerdown(tap);target.onpointerup(tap);assert.equal(target.title,'3');
+ f.document.querySelector('[data-ceramic-clear="acid"]').onclick();assert.equal(target.title,'未记录');
+ target.onclick({target});assert.equal(target.title,'3');
+ target.value=4;target.oninput({target});target.onclick({target});assert.equal(target.title,'4');
+});
+
+test('停止窗口禁止启动，失联时提示状态未知，恢复后允许显式重试或退出',async()=>{
+ const f=ceramicFixture();await flush();f.api.canStart=()=>true;
+ let state='steam';f.api.machineState=()=>state;f.state.snapshot.machine.state={substate:'puffing'};
+ f.api.command=action=>{f.state.stopPending=true;f.state.stopAwaiting=true;f.calls.push(['command',action])};
+ f.ui.render();const panel=f.document.body.children.find(c=>c.className==='steam-pitcher-overlay');
+ const stop=panel.querySelector('.steam-pitcher-stop'),back=panel.querySelector('.steam-pitcher-back');
+ await stop.onclick();f.ui.render();assert.equal(stop.disabled,true);
+ f.state.connection.stale=true;f.ui.render();assert.match(panel.querySelector('h2').textContent,/未知/);
+ assert.match(f.get('ceramicSteamState').textContent,/未知/);assert.equal(back.disabled,false);
+ f.state.connection.stale=false;f.state.stopPending=false;f.ui.render();assert.equal(stop.disabled,false);
+ assert.equal(f.calls.filter(c=>c[0]==='command').length,1);await stop.onclick();
+ assert.equal(f.calls.filter(c=>c[0]==='command').length,2);back.onclick();assert.equal(panel.hidden,true);
+ state='idle';f.state.stopAwaiting=false;f.ui.render();f.get('ceramicTasteSteam').onclick();
+ assert.equal(f.get('ceramicSteamStart').disabled,true);
+ f.state.stopPending=false;f.ui.render();assert.equal(f.get('ceramicSteamStart').disabled,false);
+});
+
+test('草稿恢复仅覆盖实际编辑字段，保留主动清除的酸度与未编辑的甜度和风味',async()=>{
+ const data=new Map(),sessionStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
+ const f=ceramicFixture({sessionStorage});
+ f.document.querySelector('[data-ceramic-clear="acid"]').onclick();f.likes[1].onclick();
+ assert.equal(await f.get('ceramicSaveTaste').onclick(),true);await flush();
+ const stored={shotId:'shot-1',acid:5,sweet:4,flavors:['Cherry'],bean:null};
+ const restored=ceramicFixture({sessionStorage,stored});await flush();
+ assert.equal(restored.get('ceramicAcid').title,'未记录');assert.equal(restored.get('ceramicSweet').title,'4');
+ assert.equal(await restored.get('ceramicSaveTaste').onclick(),true);
+ const saved=restored.storage.get('/store/thiscup/tasting-shot-1');
+ assert.deepEqual(saved.flavors,['Cherry']);assert.equal(saved.like,'neutral');assert.equal(saved.bean,null);assert.equal(saved.acid,null);
 });

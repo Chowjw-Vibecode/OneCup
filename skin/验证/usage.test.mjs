@@ -78,7 +78,7 @@ test('ordinary browsers, scene/mock URLs, verification paths and remote API orig
     {pageUrl:'http://localhost:25123/验证/风味轮原型/index.html'},
     {pageUrl:'http://localhost:25123/%E9%AA%8C%E8%AF%81/ready.html'},
     {pageUrl:'http://localhost:25123/test/mock.html'},{pageUrl:'http://localhost:25123/preview.html'},
-    {apiUrl:'http://preview.invalid'},{apiUrl:'http://192.168.31.46:8080'},
+    {apiUrl:'http://preview.invalid'},{apiUrl:'http://192.0.2.22:8080'},
     {apiUrl:'http://localhost.evil.invalid:8080'},{apiUrl:'http://user:pass@localhost:8080'},
   ];
   for(const patch of cases)assert.equal(isUsageEnvironment({...realContext(),...patch}),false,JSON.stringify(patch));

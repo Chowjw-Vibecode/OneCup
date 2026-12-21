@@ -124,7 +124,7 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
           const incompatible=raw.multiDevice!==true;
           const observation=incompatible?'unknown':raw.preferencesReady===false?'checking':noDevice?'unavailable':!raw.connected?'unknown':owner&&!owner.open?'checking':['unknown','error'].includes(raw.state)?'unknown':'ready';
           if(owner&&observation==='ready')owner.retries=0;
-          return publish({ ...raw, available:true, connected:raw.connected, deviceBusy:raw.busy, busy:Boolean(operation)||raw.busy||raw.state==='grinding', operation:operation||raw.operation, config:raw.config ? clone(raw.config) : null, values:raw.values || {}, observedAt:now(),observation,observationReason:incompatible?'incompatible_driver':noDevice?'no_device':!raw.connected?'device_disconnected':owner&&!owner.open?'socket_pending':null });
+          return publish({ ...raw, available:true, connected:raw.connected, deviceBusy:raw.busy||!!raw.grind, busy:Boolean(operation)||!!raw.grind||raw.busy||raw.state==='grinding', operation:operation||raw.operation, config:raw.config ? clone(raw.config) : null, values:raw.values || {}, observedAt:now(),observation,observationReason:incompatible?'incompatible_driver':noDevice?'no_device':!raw.connected?'device_disconnected':owner&&!owner.open?'socket_pending':null });
         } catch (error) {
           if(revision!==readRevision){if(owner&&!observer)return clone(cached);continue;}
           if (error.code === 'invalid_state') {
@@ -134,7 +134,7 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
             else invalidate('unknown','invalid_state');
             throw error;
           }
-          if (error.code === 'http_404') {
+          if (error.status === 404) {
             if(owner){owner.suspended=true;closeSocket(owner);}
             return publish({ available:false, connected:false, state:'unavailable', busy:Boolean(operation)||cached?.busy===true, operation:operation||cached?.operation||null, config:null, values:{}, observedAt:now(),observation:seenDevice?'unknown':'unavailable',observationReason:'plugin_missing' });
           }
@@ -163,12 +163,26 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
       return state;
     } catch {return clone(cached);}
   }
-  const candidates = list => (Array.isArray(list) ? list : list?.devices || []).filter(d => String(d.id || '').startsWith(`plugin:${PLUGIN}:crystal:`));
+  // Only the explicitly opened panel needs diagnostics. A forbidden /plugins
+  // response cannot distinguish missing from unloaded.
+  async function pluginStatus() {
+    try {
+      const entries=await request('/plugins','GET',undefined,3000);
+      if(!Array.isArray(entries)||!entries.every(p=>typeof p?.id==='string'))return null;
+      const plugin=entries.find(p=>p.id===PLUGIN);
+      if(!plugin)return 'missing';
+      return plugin.loaded===false?'unloaded':null;
+    }catch{return null;}
+  }
+  const supported=id=>typeof id==='string'&&id.startsWith(`plugin:${PLUGIN}:crystal:`);
   async function listDevices({scan=false}={}) {
     if(scan)await request('/devices/scan?connect=false');
     const [native,current]=await Promise.all([request('/devices'),getState()]);
     const all=new Map((current.devices||[]).map(d=>[d.id,{...d,available:false}]));
-    for(const d of candidates(native))all.set(d.id,{...all.get(d.id),...d,alias:all.get(d.id)?.alias||'',available:d.available!==false});
+    for(const d of (Array.isArray(native)?native:native?.devices||[])){
+      if(supported(d?.id))all.set(d.id,{...all.get(d.id),...d,alias:all.get(d.id)?.alias||'',available:d.available!==false});
+      else if(d?.type==='grinder'&&typeof d.id==='string')all.set(d.id,{id:d.id,name:d.name||d.id,state:d.state,readOnly:true});
+    }
     if(current.deviceId&&!all.has(current.deviceId))all.set(current.deviceId,{id:current.deviceId,name:current.deviceName,alias:current.deviceAlias,available:false,state:'disconnected'});
     return [...all.values()].map(d=>({...d,selected:d.id===current.deviceId}));
   }
@@ -178,6 +192,7 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
     return selectionTask;
   }
   async function selectDeviceOnce(id) {
+    if(!supported(id))throw new GrinderError('请在 Decaid 中管理其他驱动的磨豆机','invalid_device');
     if(operation)throw new GrinderError('请等待当前操作完成','busy');
     // Known devices are already in the fresh driver snapshot. Native discovery
     // is needed only for a newly scanned device, not every picker selection.
@@ -193,6 +208,7 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
     return state;
   }
   async function renameDevice(id,name) {
+    if(!supported(id))throw new GrinderError('请在 Decaid 中管理其他驱动的磨豆机','invalid_device');
     const alias=String(name??'').trim();
     if(!alias||alias.length>24)throw new GrinderError('名称须为1–24个字符','invalid_name');
     if(!(await listDevices()).some(d=>d.id===id))throw new GrinderError('未发现该磨豆机','not_found');
@@ -204,19 +220,21 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
     return cached.deviceId;
   }
   function sameDevice(state,id) {if(state.deviceId!==id)throw new GrinderError('磨豆机选择已改变，请重新读取后操作','device_changed');}
-  function connect() {
+  function connect(expectedId=cached?.deviceId) {
     // Share concurrent explicit clicks; a failed request is never auto-replayed.
     if(connectionTask)return connectionTask;
     if(operation||selectionTask)return Promise.reject(new GrinderError('请等待当前操作完成','busy'));
-    connectionTask=connectOnce().finally(()=>{connectionTask=null;});
+    connectionTask=connectOnce(expectedId).finally(()=>{connectionTask=null;});
     return connectionTask;
   }
-  async function connectOnce() {
+  async function connectOnce(expectedId) {
     const current = await getState();
-    if (!current.available) throw new GrinderError('尚未安装「这一杯·小方」插件；仍可正常冲煮', 'not_installed');
+    if (!current.available) throw new GrinderError('小方插件不可用，请检查安装和自动加载；仍可正常冲煮', 'not_installed');
     if(current.preferencesReady===false)throw new GrinderError('设备偏好正在读取，请稍后重试','preferences_loading');
     if(current.multiDevice!==true)throw new GrinderError('请先更新磨豆机插件','incompatible_driver');
     if(!current.deviceId)throw new GrinderError('请先在更换磨豆机中明确选择设备','missing_device');
+    if(expectedId!==undefined)sameDevice(current,expectedId);
+    if (!supported(current.deviceId))throw new GrinderError('请在 Decaid 中管理其他驱动的磨豆机','invalid_device');
     if (current.connected) return current;
     const id=current.deviceId;
     // Decaid owns connection decisions; discovery remains an explicit UI action.
@@ -233,7 +251,7 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
     const state = await getState();sameDevice(state,deviceId);
     if(state.multiDevice!==true)throw new GrinderError('请先更新磨豆机插件','incompatible_driver');
     if(state.preferencesReady!==true)throw new GrinderError('设备偏好正在读取，请稍后重试','preferences_loading');
-    if (!state.available) throw new GrinderError('尚未安装「这一杯·小方」插件', 'not_installed');
+    if (!state.available) throw new GrinderError('小方插件不可用，请检查安装和自动加载', 'not_installed');
     if (!state.connected) throw new GrinderError('小方未连接', 'not_connected');
     if (state.workflowReady !== true) throw new GrinderError('当前曲线尚未确认，请重载配套小方插件并等待状态同步', 'workflow_unconfirmed');
     if (state.initialized === false || state.deviceBusy || state.state !== 'idle') throw new GrinderError('小方正在运行、调距或读取参数，请等待完成', 'busy');
@@ -244,13 +262,17 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
     try { return await fn(token); }
     finally { if (generation === token) operation = null; await getState().catch(() => {}); }
   }
-  async function waitForOperation(receipt, token, deviceId) {
+  async function waitForOperation(receipt, token, deviceId, kind, instanceId) {
     if (!receipt?.operationId) throw new GrinderError('小方未返回操作凭据，请先读取状态', 'missing_receipt');
     const deadline=now()+80000;
     while (true) {
       check(token); const state=await getState(); check(token);sameDevice(state,deviceId);
       if (!state.available||!state.connected) throw new GrinderError('小方连接已中断；操作不会自动重试', 'not_connected');
       const record=state.operations?.find(item=>item.id===receipt.operationId);
+      if (!instanceId || state.commandFence?.instanceId!==instanceId ||
+          (receipt.instanceId!==undefined && receipt.instanceId!==instanceId) ||
+          (receipt.kind!==undefined && receipt.kind!==kind) || (record && record.kind!==kind))
+        throw new GrinderError('磨豆机操作回执无法确认，请检查设备；不会重复发送','receipt_mismatch');
       if (record?.status==='done') return state;
       if (record?.status==='error') throw new GrinderError(record.error||'小方未完成操作', record.code||'device_rejected');
       if (record?.status==='cancelled') throw new GrinderError(record.error||'操作已停止', 'cancelled');
@@ -266,7 +288,7 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
   async function atomicCommand(kind,config,token,commandFence,beforeSend,expectedWorkflow,deviceId) {
     await ensureReady(deviceId);check(token);beforeSend?.();
     const receipt=await command(kind,{deviceId,config,commandFence,expectedWorkflow});check(token);
-    const result=await waitForOperation(receipt,token,deviceId);
+    const result=await waitForOperation(receipt,token,deviceId,kind,commandFence.instanceId);
     if(kind==='apply'){
       const v=result.values;
       if(result.parametersConfirmed===false||!v||v.targetAngle!==config.grindSize||v.motorRpm!==config.motorRpm||v.feedRpm!==config.feedRpm)
@@ -288,22 +310,37 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
   async function stop() {
     // Stop must not wait behind adjustment or a pending start sequence.
     if(!cached?.deviceId)await getState();
-    const deviceId=selectedId(),token=++generation; operation = 'stopping';publish({...cached,busy:true,operation:'stopping'});
-    try { const receipt=await command('stop',{deviceId}); return await waitForOperation(receipt,token,deviceId); }
-    finally { if(token===generation)operation=null; await getState().catch(() => {}); }
+    const deviceId=selectedId(),instanceId=cached?.commandFence?.instanceId,token=++generation; operation = 'stopping';
+    invalidate('checking','stop_requested');
+    let result;
+    try {
+      const receipt=await command('stop',{deviceId});
+      result=await waitForOperation(receipt,token,deviceId,'stop',receipt?.instanceId??instanceId);
+      return result;
+    } finally {
+      if(token===generation){
+        operation=null;
+        // A pre-stop poll cannot confirm idle. Show a rejection immediately,
+        // keeping Stop available until the next fresh observation.
+        invalidate('checking','stop_result');
+        const refresh=getState().catch(()=>{});
+        if(result)await refresh;
+      }
+    }
   }
   function readAll() {
     if(readAllTask&&readAllTask.id===cached?.deviceId)return readAllTask.promise;
     const task={id:cached?.deviceId};
     task.promise=(async()=>{
-      if(!cached?.deviceId)await getState();const deviceId=task.id=selectedId();
-      return run('reading',async token=>waitForOperation(await command('readAll',{deviceId}),token,deviceId));
+      if(!cached?.deviceId)await getState();const deviceId=task.id=selectedId(),instanceId=cached?.commandFence?.instanceId;
+      return run('reading',async token=>{
+        const receipt=await command('readAll',{deviceId});
+        return waitForOperation(receipt,token,deviceId,'readAll',receipt?.instanceId??instanceId);
+      });
     })().finally(()=>{if(readAllTask===task)readAllTask=null;});
     readAllTask=task;return task.promise;
   }
   const recipeStore = '/store/thiscup-crystal-recipes-v3';
-  const oldStores = ['/store/thiscup-crystal-recipes', '/store/thiscup-crystal-recipes-v2'];
-  const legacyMapPath = '/store/thiscup/crystalRecipes';
   const isMap = value => value !== null && typeof value === 'object' && !Array.isArray(value);
   const storeUnavailable = () => new GrinderError('研磨方案库未能完整读取，请重试', 'recipe_store_unavailable');
   let recipeListStatus = null;
@@ -318,23 +355,14 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
     return hash.toString(16).padStart(16, '0');
   }
   const recipeKey = (deviceId, profileId) => `d-${fingerprint(deviceId)}-p-${fingerprint(profileId)}`;
-  const oldEncode = id => Array.from(id, c => c.codePointAt(0).toString(16)).join('-');
-  const oldProfileKey = id => 'p-' + oldEncode(id);
-  const oldDeviceKey = (deviceId, profileId) => `d-${oldEncode(deviceId)}--${oldProfileKey(profileId)}`;
   const matchesIdentity = (record, deviceId, profileId) =>
     record?.schemaVersion === 4 && record.deviceId === deviceId && record.profileId === profileId;
   const readStore = path => request(path, 'GET', undefined, 8000);
 
-  async function readLinked(path, deviceId, profileId) {
-    try {
-      const record = await readStore(path);
-      if (record === null) return null;
-      if (matchesIdentity(record, deviceId, profileId)) return validateGrinderConfig(record.config);
-    } catch {
-      // A failed read or malformed record cannot prove absence. A readable
-      // older copy can still supply this exact grinder/profile combination.
-    }
-    return undefined;
+  function recipeConfig(record) {
+    if (typeof record?.title !== 'string' || !record.title.trim()) return null;
+    try { return validateGrinderConfig(record.config); }
+    catch { return null; }
   }
 
   async function getRecipe(profile) {
@@ -343,74 +371,36 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
     if (!cached) await getState();
     if (!cached?.deviceId) return null;
     const deviceId = selectedId(), {profileId} = identity;
-    const current = await readLinked(`${recipeStore}/${recipeKey(deviceId, profileId)}`, deviceId, profileId);
-    let results = [current];
-    if (!current) {
-      const key = oldDeviceKey(deviceId, profileId);
-      const older = await Promise.all(oldStores.map(store => readLinked(`${store}/${key}`, deviceId, profileId)));
-      results = [current, ...older.reverse()];
-    }
+    const record = await readStore(`${recipeStore}/${recipeKey(deviceId, profileId)}`).catch(() => undefined);
     sameDevice(await getState(), deviceId);
-    const config = results.find(Boolean);
-    if (config) return config;
-    if (results.includes(undefined)) throw storeUnavailable();
-    return null;
-  }
-
-  // null means a valid record for another grinder. undefined means that this
-  // entry cannot be trusted and the list must be marked as partially read.
-  function listEntry(store, key, record, deviceId) {
-    if (!isMap(record?.config) || typeof record.title !== 'string' || !record.title) return undefined;
-    const otherDevice = record.deviceId != null && record.deviceId !== deviceId;
-    if (store === legacyMapPath) {
-      return otherDevice ? null : ['legacy:' + key, {...record, key, legacy:true}];
-    }
-    const {profileId} = record;
-    if (typeof profileId !== 'string' || !profileId) return undefined;
-    if (store !== recipeStore && record.schemaVersion === 3 && key === oldProfileKey(profileId)) {
-      return otherDevice ? null : ['unlinked:' + profileId, {...record, key, legacy:true}];
-    }
-    if (record.schemaVersion !== 4 || typeof record.deviceId !== 'string' || !record.deviceId) return undefined;
-    const expectedKey = store === recipeStore ? recipeKey(record.deviceId, profileId) : oldDeviceKey(record.deviceId, profileId);
-    if (key !== expectedKey) return undefined;
-    if (otherDevice) return null;
-    try {
-      validateGrinderConfig(record.config);
-    } catch {
-      return undefined;
-    }
-    return ['linked:' + profileId, {...record, key, legacy:false}];
+    if (record === null) return null;
+    const config = matchesIdentity(record, deviceId, profileId) && recipeConfig(record);
+    if (!config) throw storeUnavailable();
+    return config;
   }
 
   async function listRecipes() {
     if (!cached) await getState();
     const deviceId = cached?.deviceId;
-    const stores = [legacyMapPath, ...oldStores, recipeStore];
-    const sources = await Promise.allSettled(stores.map(store => readStore(store === legacyMapPath ? store : store + '?full=1')));
+    const entries = await readStore(recipeStore + '?full=1').catch(() => null);
     sameDevice(await getState(), deviceId);
-    const recipes = new Map();
-    let readable = 0, invalidRecords = false;
-    for (const [index, source] of sources.entries()) {
-      if (source.status !== 'fulfilled') continue;
-      const store = stores[index];
-      // The oldest collection was held in one optional key. An absent key
-      // returns JSON null. All namespace lists must return an object.
-      const entries = store === legacyMapPath && source.value === null ? {} : source.value;
-      if (!isMap(entries)) continue;
-      readable++;
-      for (const [key, record] of Object.entries(entries)) {
-        const entry = listEntry(store, key, record, deviceId);
-        // A newer record may supersede only the same verified identity.
-        if (entry) recipes.set(...entry);
-        else if (entry === undefined) invalidRecords = true;
-      }
-    }
-    if (!readable) {
+    if (!isMap(entries)) {
       recipeListStatus = 'unavailable';
       throw storeUnavailable();
     }
-    recipeListStatus = readable === sources.length && !invalidRecords ? 'complete' : 'partial';
-    return [...recipes.values()];
+    const recipes = [];
+    recipeListStatus = 'complete';
+    for (const [key, record] of Object.entries(entries)) {
+      const {deviceId:owner, profileId} = record ?? {};
+      const config = recipeConfig(record);
+      if (!config || record.schemaVersion !== 4 || typeof owner !== 'string' || !owner ||
+          typeof profileId !== 'string' || !profileId || key !== recipeKey(owner, profileId)) {
+        recipeListStatus = 'partial';
+        continue;
+      }
+      if (owner === deviceId) recipes.push({...record, key, config});
+    }
+    return recipes;
   }
 
   async function saveRecipe(profile, input, {beforeSend}={}) {
@@ -435,10 +425,9 @@ export function createGrinderClient({ baseUrl, fetchImpl = globalThis.fetch, sle
     sameDevice(await getState(), deviceId);
     return clone(saved);
   }
-  return { getState, observe, refreshObservation, listDevices, selectDevice, renameDevice, connect, readAll, apply, start, stop, getRecipe, listRecipes, saveRecipe,
+  return { getState, observe, refreshObservation, pluginStatus, listDevices, selectDevice, renameDevice, connect, readAll, apply, start, stop, getRecipe, listRecipes, saveRecipe,
     subscribe(fn) { listeners.add(fn); if (cached) fn(clone(cached)); return () => listeners.delete(fn); },
     get recipeListStatus() { return recipeListStatus; },
-    get previousRecipesUnavailable() { return recipeListStatus === 'partial' || recipeListStatus === 'unavailable'; },
     get cachedState() { return clone(cached); }
   };
 }

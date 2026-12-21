@@ -1,22 +1,22 @@
-import {registerWaterStatus,updateWaterStatus} from "./water-status.js?v=0.2.47";
-import {mountProfileLibrary,libraryHistoryIdentity} from "./profile-library.js?v=0.2.47";
-import {isPreparation,isProfileSample,shotMeasurements,collapseProgress} from "./brew-timeline.js?v=0.2.47";
-import {stageLabel} from "./stage-labels.js?v=0.2.47";
-import {pendingInventoryIds,pendingInventoryCursor,rememberInventoryAttempt,rememberInventoryShot,forgetInventoryShot} from "./inventory-pending.js?v=0.2.47";
-import {consumeSavedShot} from "./shot-inventory.js?v=0.2.47";
-import {telemetryPath} from "./chart-path.js?v=0.2.47";
-import {setGroupHeadHint} from "./ghc-icons.js?v=0.2.47";
-import {mountProfileIntro} from "./profile-intro.js?v=0.2.47";
-import {mountOnlineProfiles} from "./online-profiles.js?v=0.2.47";
-import {mountCeramic} from "./ceramic-ui.js?v=0.2.47";
-import {paintGauge,gaugeSpec} from "./instruments.js?v=0.2.47";
-import { DecaidClient, selectedProfileContext, profileExecutionKey, resolveProfileIdentity, rebaseWorkflowDraft } from "./client.js?v=0.2.47";
-import { createDisplayManager, DEFAULT_DISPLAY_PREFERENCES } from "./display.js?v=0.2.47";
-import {copyPairingPublicKey,preparePairedInstall,readPairedReceipt} from "./update-pairing.js?v=0.2.47";
-import { createSkinUpdater } from "./update.js?v=0.2.47";
-import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.47';
-import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.47";
-import { observeScrollFade, updateScrollFade } from "./scroll-fade.js?v=0.2.47";
+import {registerWaterStatus,updateWaterStatus} from "./water-status.js?v=0.2.48";
+import {mountProfileLibrary,libraryHistoryIdentity} from "./profile-library.js?v=0.2.48";
+import {isPreparation,isProfileSample,shotMeasurements,collapseProgress} from "./brew-timeline.js?v=0.2.48";
+import {stageLabel} from "./stage-labels.js?v=0.2.48";
+import {pendingInventoryIds,pendingInventoryCursor,rememberInventoryAttempt,rememberInventoryShot,forgetInventoryShot} from "./inventory-pending.js?v=0.2.48";
+import {consumeSavedShot} from "./shot-inventory.js?v=0.2.48";
+import {telemetryPath} from "./chart-path.js?v=0.2.48";
+import {setGroupHeadHint} from "./ghc-icons.js?v=0.2.48";
+import {mountProfileIntro} from "./profile-intro.js?v=0.2.48";
+import {mountOnlineProfiles} from "./online-profiles.js?v=0.2.48";
+import {mountCeramic} from "./ceramic-ui.js?v=0.2.48";
+import {paintGauge,gaugeSpec} from "./instruments.js?v=0.2.48";
+import { DecaidClient, selectedProfileContext, profileExecutionKey, resolveProfileIdentity, rebaseWorkflowDraft } from "./client.js?v=0.2.48";
+import { createDisplayManager, DEFAULT_DISPLAY_PREFERENCES } from "./display.js?v=0.2.48";
+import {copyPairingPublicKey,preparePairedInstall,readPairedReceipt} from "./update-pairing.js?v=0.2.48";
+import { createSkinUpdater } from "./update.js?v=0.2.48";
+import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.48';
+import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.48";
+import { observeScrollFade, updateScrollFade } from "./scroll-fade.js?v=0.2.48";
 
 const $ = (id) => document.getElementById(id);
 const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
@@ -69,7 +69,7 @@ let cupPersistenceWarningAt=0;
 let skinUpdater;
 registerWaterStatus();
 
-const SKIN_VERSION = "0.2.47";
+const SKIN_VERSION = "0.2.48";
 const s = {
   language: store.get("language", "zh"),
   theme: store.get("theme", "light"),
@@ -175,7 +175,7 @@ const strings = {
     settingOff: "已关闭",
     currentSkinVersion: "当前版本",
     updateTitle: "自动更新皮肤",
-    updateHelp: "默认关闭。开启后每小时检查，在空闲且没有未保存修改时安装同一发布频道的新版本。也可随时点击「检查更新」。更新失败会提示，可能需要手动重装皮肤包；不清空方案、豆仓、记录或偏好。",
+    updateHelp: "默认关闭。开启后每小时检查，空闲且无未保存修改时安装。配对助手仅支持正式版之间的升级。也可随时点「检查更新」。更新保留方案、豆仓、记录和偏好。",
     chinaMirrorTitle: "China 镜像服务器",
     chinaMirrorHelp: "默认开启，优先使用 Gitee 国内镜像，连接失败时自动改用 GitHub。",
     chinaMirrorUnsaved: "此线路选择未能保存，请检查本地存储。",
@@ -188,6 +188,13 @@ const strings = {
     updateAvailableOff: "发现新版本，开启自动更新后可安装",
     updateDisabled: "已关闭自动更新",
     updateWaiting: "等待空闲，并保留未保存的修改",
+    updateScheduled: "等待下次定时检查，也可点「检查更新」",
+    updateStableRequired: "更新助手仅支持正式版之间的升级。请在 Decaid 手动安装正式版。",
+    updateLegacyBusy: "旧助手有另一笔安装待核实，本次未安装。请在 Decaid 核对。若确认没有安装任务，关闭自动更新后可解除等待。",
+    updateLegacyVerify: "请先在 Decaid 核实没有进行中的安装。解除等待后自动更新保持关闭。",
+    updateLegacyRelease: "已确认无安装任务，解除等待",
+    updateLegacyFailed: "未能确认原设备的版本和任务状态，请核对后重试。",
+    updateLegacyStatus: "旧助手有安装待核实，请查看设置中的自动更新",
     updateChecking: "正在检查新版本…",
     updateInstalling: "正在更新皮肤，请稍候；停止机器仍可使用",
     updateConfirming: "安装结果待核实，正在读取版本；请勿重复安装",
@@ -384,7 +391,7 @@ const strings = {
     settingOff: "Disabled",
     currentSkinVersion: "Current version",
     updateTitle: "Automatic skin updates",
-    updateHelp: "Off by default. Checks hourly and installs newer releases from the same channel only while idle with no unsaved edits. You can also check at any time. A failed update may require manual skin reinstallation. Profiles, beans, shots and preferences are not cleared.",
+    updateHelp: "Off by default. Checks hourly and installs while idle with no unsaved edits. The paired helper only updates stable releases to stable releases. You can check manually at any time. Updates keep profiles, beans, shots and preferences.",
     chinaMirrorTitle: "China mirror server",
     chinaMirrorHelp: "On by default. Prefer the Gitee mirror; connection failures fall back to GitHub.",
     chinaMirrorUnsaved: "This server choice could not be saved. Check local storage.",
@@ -397,6 +404,13 @@ const strings = {
     updateAvailableOff: "New version found; turn on automatic updates to install",
     updateDisabled: "Automatic updates are off",
     updateWaiting: "Waiting for idle with no unsaved edits",
+    updateScheduled: "Waiting for the next scheduled check. You can check manually now.",
+    updateStableRequired: "The helper only updates stable releases to stable releases. Install a stable skin manually in Decaid.",
+    updateLegacyBusy: "The old helper was busy. This request was declined. Check Decaid for another installation. If none is active, turn off automatic updates to clear the hold.",
+    updateLegacyVerify: "Check in Decaid that no installation is running. Automatic updates will stay off.",
+    updateLegacyRelease: "I verified no install is running. Clear hold",
+    updateLegacyFailed: "Could not verify the original device and update. Check Decaid and try again.",
+    updateLegacyStatus: "Check the old helper's installation in automatic update settings",
     updateChecking: "Checking for updates…",
     updateInstalling: "Updating the skin. Please wait; machine Stop remains available",
     updateConfirming: "Verifying the installed version; do not repeat the installation",
@@ -687,16 +701,18 @@ const connected = () =>
     !s.connection.stale
   );
 const editable = () =>
-  connected() && !!s.workflow && !running() && !s.busy && !s.awaiting && !s.skinUpdating;
+  connected() && !!s.info && !!s.workflow && !running() && !s.busy && !s.awaiting && !s.skinUpdating;
 const canStartFromScreen = () => s.machineInfo?.GHC === false;
 const ready = () =>
-  connected() &&
+  connected() && !!s.info && !!s.workflow && !s.stopPending && !s.stopAwaiting &&
   machineState() === "idle" &&
   !running() &&
   !s.awaiting &&
   !s.busy &&
   !s.skinUpdating &&
   !(s.settings?.blockOnNoScale && !s.connection.scaleConnected);
+const canStartEspresso = () =>
+  ready() && s.mode !== "finished" && !s.workflowConflict && !dirty() && !s.modal;
 const toast = (message, error = false) => {
   clearTimeout(toast.timer);
   $("toast").textContent = message;
@@ -747,6 +763,7 @@ function localize() {
   render();
   if (s.modal === "profileDialog") renderProfiles();
   if (s.modal === "settingsDialog") renderSettings();
+  if(skinUpdater)renderUpdateNotice(skinUpdater.status);
 }
 function setTheme(theme) {
   s.theme = theme;
@@ -769,15 +786,30 @@ function openDialog(id) {
     .forEach((el) => (el.hidden = el.id !== id));
   s.modal = id;
   render();
-  requestAnimationFrame(() =>
-    $(id).querySelector("input,button:not(:disabled),textarea")?.focus(),
+  $(id).querySelector("input,button:not(:disabled),textarea")?.focus();
+}
+function leaveHistory(next) {
+  const shot = s.selectedShot, notes = $("tastingNotes"), rating = $("enjoyment");
+  if (notes?.disabled) { toast(t("busy")); return; }
+  const changed = shot && notes && rating && (
+    notes.value !== (shot.annotations?.espressoNotes ?? "") ||
+    (rating.dataset.touched === "true" && Number(rating.value) !== shot.annotations?.enjoyment)
   );
+  if (!changed) return next();
+  window.ceramicUI.confirmHistoryDiscard(() => {
+    if (s.selectedShot === shot && s.modal === "historyDialog" && !running()) next();
+  });
+}
+function requestDialogClose() {
+  if (s.modal === "historyDialog") leaveHistory(closeDialog);
+  else closeDialog();
 }
 function closeDialog() {
   globalThis.window?.profileLibrary?.close();
   const guard=document.createElement("div");guard.className="dismiss-guard";document.body.append(guard);setTimeout(()=>guard.remove(),350);
   s.customNumber=null;
-  const returnTo = s.modal === "keypadDialog" ? s.keyReturn : null;
+  const returnTo = s.modal === "keypadDialog" ? s.keyReturn
+    : s.modal === "saveDialog" && s.ceramicDraftActive ? "ceramicAdjustDialog" : null;
   window.ceramicUI?.beforeClose?.(s.modal);
   if (s.modal === "scaleDialog" && s.scaleBusy) toast(t("scaleConnectingBackground"));
   if (s.modal === "scaleDialog") s.scalePanelSequence = (s.scalePanelSequence ?? 0) + 1;
@@ -1009,7 +1041,7 @@ function keypadInput(key) {
   }
   renderKeypad();
 }
-async function withWrite(fn, success) {
+async function withWrite(fn, success, onError) {
   if (!editable()) return false;
   s.busy = true;
   s.workflowRevision = (s.workflowRevision ?? 0) + 1;
@@ -1025,7 +1057,8 @@ async function withWrite(fn, success) {
     if (["partialReadback", "apiWorkflowSuperseded", "apiWorkflowConflict"].includes(error?.code))
       markWorkflowConflict(error.details?.readback, error.code);
     status(explainError(error), true);
-    toast(explainError(error), true);
+    if (onError) onError(error);
+    else toast(explainError(error), true);
     return false;
   } finally {
     s.busy = false;
@@ -1113,12 +1146,12 @@ async function sendCommand(action) {
     }
     return;
   }
-  if (s.skinUpdating) { toast(t("updateInstalling")); return; }
+  if (s.skinUpdating) { toast(t(skinUpdater?.status?.legacyConflict?'updateLegacyStatus':'updateInstalling')); return; }
   if (!connected()) {
     toast(t("noConnection"), true);
     return;
   }
-  if (s.awaiting || s.busy || running()) return;
+  if (s.awaiting || s.busy || s.stopPending || s.stopAwaiting || running()) return;
   if (
     ["espresso", "flush", "steam", "hotwater"].includes(action) &&
     !canStartFromScreen()
@@ -1130,7 +1163,7 @@ async function sendCommand(action) {
     toast(t("applyBeforeStart"), true);
     return;
   }
-  if (action === "espresso" && !ready()) {
+  if (action === "espresso" && !canStartEspresso()) {
     toast(t("notReady"), true);
     return;
   }
@@ -1141,14 +1174,15 @@ async function sendCommand(action) {
     toast(t("notReady"), true);
     return;
   }
-  s.awaiting = { action, at: Date.now() };
+  if (action === "flush" && s.modal === "settingsDialog") closeDialog();
+  const request = s.awaiting = { action, at: Date.now() };
   s.stopAwaiting = false;
   status(t("waitingConfirm"));
   render();
   try {
     await client.command(action);
     setTimeout(() => {
-      if (s.awaiting?.action === action) {
+      if (s.awaiting === request) {
         s.awaiting = null;
         status(
           action === "espresso" ? t("startFailed") : t("waitingConfirm"),
@@ -1158,6 +1192,7 @@ async function sendCommand(action) {
       }
     }, 9000);
   } catch (error) {
+    if (s.awaiting !== request) return;
     s.awaiting = null;
     status(explainError(error), true);
     toast(explainError(error), true);
@@ -1241,6 +1276,7 @@ function onSnapshot(snapshot) {
   const acceptedTime = Date.parse(s.snapshot.machine?.timestamp);
   if (Number.isFinite(incomingTime) && Number.isFinite(acceptedTime) && incomingTime < acceptedTime) return;
   const previousState = machineState();
+  let justStopped = false;
   const scaleForPoint = alignedScale(snapshot.scale, incomingTime);
   s.snapshot = { ...s.snapshot, ...snapshot };
   displayManager?.machineChanged();
@@ -1277,8 +1313,10 @@ function onSnapshot(snapshot) {
       }).catch(()=>{frozenMetadata.machineInfo=null;return {machine_id:null,identity_status:'unknown'}}).then(value=>{frozenMetadata.machine=value;return value;});
       runTelemetryBean=s.ceramicBean?.id===s.workflow?.context?.extras?.thisCupBeanId?beanSnapshot(s.ceramicBean):null;
     }
-    if (espresso && previousState !== "espresso") {
+    const changedShot = observedShotId != null && s.runId != null && observedShotId !== s.runId;
+    if (espresso && (previousState !== "espresso" || changedShot)) {
       s.restoredRunId = null;
+      s.completedRunId = null;
       s.runGeneration = (s.runGeneration ?? 0) + 1;
       s.loadingFinishedId = null;
       s.loadedFinishedId = null;
@@ -1287,7 +1325,7 @@ function onSnapshot(snapshot) {
       s.trace = [];
       s.preheatTrace = []; s.preparing = isPreparation(m); s.collapseStarted = null; s.chartCursorTime = null;
       s.runOrigin = Number.isFinite(ts) ? ts : null;
-      s.runOriginKnown = !!previousState && !s.connection.stale;
+      s.runOriginKnown = previousState !== "espresso" && !!previousState && !s.connection.stale;
       s.runWorkflow = clone(s.workflow);
       s.stopWeight = null;
       s.lastMachineTime = null;
@@ -1342,26 +1380,20 @@ function onSnapshot(snapshot) {
       s.stopWeight = s.connection.scaleStale ? null : num(s.snapshot.scale?.weight);
       persistRunDraft(true);
       // A stale finished event may still describe the preceding cup.
-      s.runId = s.runId ?? (s.snapshot.shotState?.state !== "finished" ? s.snapshot.shotState?.shotId : null);
-      if (s.runId) {
-        loadFinishedShot(s.runId);
-      }
-      else refreshHistory(false);
+      s.runId = s.runId ?? (s.snapshot.shotState?.state !== "finished" ? s.snapshot.shotState?.shotId ?? null : null);
+      justStopped = true;
+      if (!s.runId) refreshHistory(false);
     }
     if (espresso) { s.mode = "running"; if (s.snapshot.shotState?.shotId && s.snapshot.shotState.state !== "finished") s.runId = s.snapshot.shotState.shotId; }
     commandConfirmed();
   }
-  if (
-    s.snapshot.shotState?.state === "finished" &&
-    s.snapshot.shotState.shotId === s.runId &&
-    s.mode === "finished" &&
-    s.loadedFinishedId !== s.snapshot.shotState.shotId
-  )
-    loadFinishedShot(s.snapshot.shotState.shotId);
-  // The host's finished stream can arrive before the machine/UI leaves
-  // running, then reset to idle. Persist it immediately; the reporter waits
-  // for an idle machine before reading history or sending the queued event.
-  if(s.snapshot.shotState?.state==='finished'&&s.snapshot.shotState.shotId===s.runId&&runTelemetryMetadata&&
+  // Machine idle and shot completion can arrive in either order. The shot
+  // stream can also reset while an earlier history read is still pending.
+  const finished = s.runId && s.snapshot.shotState?.state === "finished" && s.snapshot.shotState.shotId === s.runId;
+  if (finished) s.completedRunId = s.runId;
+  if ((justStopped || finished) && s.mode === "finished" && s.runId && s.loadedFinishedId !== s.runId)
+    loadFinishedShot(s.runId);
+  if(finished&&runTelemetryMetadata&&
       (telemetryFinishedMarker?.id!==s.runId||telemetryFinishedMarker?.client!==client)){
     const marker={id:s.runId,client},metadata=runTelemetryMetadata,bean=runTelemetryBean;
     telemetryFinishedMarker=marker;
@@ -1375,7 +1407,7 @@ function onSnapshot(snapshot) {
   scheduleRender();
 }
 async function loadFinishedShot(id, { retry = false } = {}) {
-  const phase = s.snapshot?.shotState?.shotId === id && s.snapshot.shotState.state === "finished" ? "finished" : "stopping";
+  const phase = s.completedRunId === id ? "finished" : "stopping";
   const failure = s.finishedReadFailure;
   if (!id || s.runId !== id) return;
   // The finished notification can arrive while an earlier stopping read is
@@ -1435,8 +1467,8 @@ async function loadFinishedShot(id, { retry = false } = {}) {
     if (current() && s.loadingFinishedId === id) {
       s.loadingFinishedId = null;
       // A finished event can arrive while the stopping read is still pending.
-      if (phase === "stopping" && s.loadedFinishedId !== id &&
-          s.snapshot?.shotState?.shotId === id && s.snapshot.shotState.state === "finished") loadFinishedShot(id);
+      if (phase === "stopping" && s.loadedFinishedId !== id && s.completedRunId === id)
+        loadFinishedShot(id);
     }
     render();
   }
@@ -1532,11 +1564,20 @@ async function connect(base) {
   client?.close();
   s.scaleBusy = false;
   s.scaleTimerBusy = false;
+  s.scaleTareBusy = false;
+  if ($("scalePanelMessage")) setScalePanelMessage("");
+  s.loadingFinishedId = null;
+  s.favoriteBusy = false;
+  s.favoritesReadSequence=(s.favoritesReadSequence??0)+1;
   runTelemetryMetadata=null;runTelemetryBean=null;runTelemetryIdentity=null;runTelemetryShotId=null;telemetryFinishedMarker=null;
   s.historySequence++;
+  s.completedRunId = null;
   s.runGeneration = (s.runGeneration ?? 0) + 1;
   s.snapshot = {};
   if (!sameAddress) {
+    Object.assign(s, {workflow:null,draft:null,machineInfo:null,info:null,settings:{},
+      profiles:[],devices:[],favorites:[],profileIdentity:null,selectedProfile:null,hotWaterDraft:null,
+      ceramicBean:null,preheatTrace:[],restoredRunId:null,stopWeight:null});
     s.trace=[];s.runId=null;s.runWorkflow=null;s.lastShot=null;s.selectedShot=null;
     s.history=[];s.comparison=null;s.mode='prepare';s.lastMachineTime=null;
     s.loadedFinishedId=null;s.loadingFinishedId=null;s.finishedReadFailure=null;
@@ -1666,7 +1707,7 @@ function render() {
             ? t("unchanged")
             : t("waitingData");
   $("draftStatus").classList.toggle("dirty", dirty());
-  $("chooseProfile").disabled = isRunning || s.busy || !s.connection.connected;
+  $("chooseProfile").disabled = isRunning || !!s.awaiting || s.busy || !s.connection.connected;
   $("profileDetails").disabled = !s.draft?.profile;
   $("connectionDot").className = connected()
     ? "online"
@@ -1755,19 +1796,17 @@ function render() {
     m.mixTemperature !== undefined
       ? `${s.language === "zh" ? "混水" : "Mix"} ${fmt(m.mixTemperature)}°`
       : "—";
-  $("startButton").hidden = !canStartFromScreen();
-  $("startButton").disabled = !ready() || dirty() || !!s.modal;
+  $("startButton").hidden = !canStartFromScreen() || s.mode === "finished" || isRunning;
+  $("startButton").disabled = !canStartEspresso();
+  // Navigation must not cover Stop during the start preflight or a live operation.
+  for (const id of ["connectionButton", "settingsButton", "shotHistoryButton", "recipeName"])
+    $(id).disabled = isRunning || !!s.awaiting;
   $("startButton").querySelector("span").textContent =
     s.awaiting?.action === "espresso" ? t("waitingConfirm") : t("start");
   $("stopButton").hidden = state === "fwupgrade";
   $("stopButton").disabled = state === "fwupgrade";
   $("stopButton").classList.toggle("active", isRunning);
   $("stopButton").setAttribute("aria-busy", String(s.stopPending));
-  $("tareButton").disabled =
-    !s.connection.scaleConnected ||
-    !s.connection.connected ||
-    isRunning ||
-    s.busy;
   $("powerButton").disabled =
     !connected() || isRunning || s.busy || s.skinUpdating || !!s.awaiting || !!s.modal;
   $("powerButton").querySelector("span").textContent =
@@ -1799,6 +1838,7 @@ function render() {
   $("lastShotButton").disabled = !previous;
   $("applyProfile").disabled = !s.selectedProfile || !canEdit || dirty() || hotWaterDirty() || !!s.workflowConflict;
   window.ceramicUI?.render();
+  if (s.modal === "profileDialog") window.profileLibrary?.refresh();
   window.profileIntro?.render();
   window.onlineProfiles?.update();
   renderChart();
@@ -2218,19 +2258,23 @@ async function loadFavorites() {
 }
 async function toggleFavorite(id) {
   if (s.favoriteBusy) return;
+  const owner=client;
   s.favoriteBusy = true;
   s.favoritesReadSequence=(s.favoritesReadSequence??0)+1;
   // Keep the user's displayed add/remove intent, but merge it into a fresh read.
   // Native store writes have no compare-and-set; simultaneous writes can still race.
   const add = !s.favorites.includes(id);
   try {
-    const stored = await client.get("/store/thiscup/favorites");
+    const stored = await owner.get("/store/thiscup/favorites");
+    if (owner!==client) return;
     const current = stored === null ? [] : stored;
     if (!Array.isArray(current) || current.some((value) => typeof value !== "string"))
       throw new Error(t("loadError"));
     const next = add ? [...new Set([...current, id])] : current.filter((value) => value !== id);
-    await client.post("/store/thiscup/favorites", next);
-    const read = await client.get("/store/thiscup/favorites");
+    await owner.post("/store/thiscup/favorites", next);
+    if (owner!==client) return;
+    const read = await owner.get("/store/thiscup/favorites");
+    if (owner!==client) return;
     if (!Array.isArray(read)) throw new Error(t("loadError"));
     s.favorites = read;
     renderProfiles();
@@ -2238,9 +2282,9 @@ async function toggleFavorite(id) {
       throw new Error(t("favoriteReadbackMismatch"));
     toast(t("favoriteSaved"));
   } catch (error) {
-    toast(explainError(error), true);
+    if(owner===client) toast(explainError(error), true);
   } finally {
-    s.favoriteBusy = false;
+    if(owner===client) s.favoriteBusy = false;
   }
 }
 async function applyLibraryProfile(entry) {
@@ -2375,7 +2419,7 @@ async function refreshHistory(show = true) {
     if (show) toast(explainError(error), true);
   }
 }
-async function openHistory(id = null) {
+async function openHistory(id = null, refreshing = false) {
   const sequence = ++s.historySequence;
   s.selectedShot = null;
   openDialog("historyDialog");
@@ -2384,6 +2428,7 @@ async function openHistory(id = null) {
   renderHistoryList();
   await refreshHistory(true);
   if (sequence !== s.historySequence || s.modal !== "historyDialog") return;
+  if (id && refreshing && !s.history.some(shot => shot.id === id)) return;
   if (id) selectShot(id);
   else if (s.history.length) selectShot(s.history[0].id);
 }
@@ -2463,47 +2508,71 @@ function renderShotDetail() {
   $("compareShot").onclick = compareShot;
 }
 async function saveReview() {
-  const sourceClient=client;
-  const shot = s.selectedShot;
-  if (!shot) return;
+  const sourceClient=client, sequence=s.historySequence;
+  const shot = s.selectedShot, id = shot?.id;
+  if (!id) return;
   const annotations = { espressoNotes: $("tastingNotes").value };
   if ($("enjoyment").dataset.touched === "true")
     annotations.enjoyment = Number($("enjoyment").value);
-  $("saveReview").disabled = true;
+  const save = $("saveReview");
+  const sameService = () => client === sourceClient ||
+    (sourceClient.baseUrl && sourceClient.baseUrl === client?.baseUrl);
+  const current = () => sourceClient===client && sequence===s.historySequence && s.selectedShot===shot && $("saveReview")===save;
+  const controls=[save,$("tastingNotes"),$("enjoyment"),$("compareShot")];
+  controls.forEach(el=>el.disabled=true);
+  s.reviewWrites = (s.reviewWrites ?? 0) + 1;
   try {
-    const latest=await sourceClient.shot(shot.id);
-    if(sourceClient!==client || s.selectedShot?.id!==shot.id)return;
+    const latest=await sourceClient.shot(id);
+    if(!current())return;
+    if(latest?.id!==id)throw new Error(t("loadError"));
     for(const key of Object.keys(annotations))if((latest.annotations?.[key]??null)!==(shot.annotations?.[key]??null))throw new Error(s.language==='zh'?'评价已在其他页面修改，请重新打开':'Notes changed elsewhere. Reopen this shot.');
-    await sourceClient.put(`/shots/${enc(shot.id)}`, { annotations });
-    const read=await sourceClient.shot(shot.id);
-    if(sourceClient!==client || s.selectedShot?.id!==shot.id)return;
+    await sourceClient.put(`/shots/${enc(id)}`, { annotations });
+    // A confirmed save belongs to the original shot even after navigating away.
+    if (!sameService()) return;
+    const read = await client.shot(id);
+    if (!sameService()) return;
+    if(read?.id!==id || Object.entries(annotations).some(([k,v])=>read.annotations?.[k]!==v))
+      throw new Error(s.language==="zh"?"保存结果未确认，请核对评价":"Could not confirm saved review");
+    void cupReporter?.enqueue(read,{type:'assessment_saved',client}).catch(()=>{});
+    if(!current())return;
     s.selectedShot=read;
-    void cupReporter?.enqueue(read,{type:'assessment_saved',client:sourceClient}).catch(()=>{});
     renderShotDetail();
     toast(t("ratingSaved"));
   } catch (error) {
-    toast(explainError(error), true);
-    if ($("saveReview")) $("saveReview").disabled = false;
+    if(current()) toast(explainError(error), true);
+  } finally {
+    s.reviewWrites--;
+    controls.forEach(el=>el.disabled=false);
   }
 }
 async function compareShot() {
   const sourceClient=client, selectedId=s.selectedShot?.id;
+  const button=$("compareShot");
+  const redraw=()=>{
+    const note=$("tastingNotes").value, rating=$("enjoyment");
+    renderShotDetail();
+    $("tastingNotes").value=note;
+    if(rating.dataset.touched==="true"){
+      $("enjoyment").value=rating.value;
+      $("enjoyment").dispatchEvent(new Event("input"));
+    }
+  };
   if (s.comparison) {
     s.comparison = null;
-    renderShotDetail();
+    redraw();
     return;
   }
   const index = s.history.findIndex((x) => x.id === s.selectedShot?.id),
-    previous = s.history[index + 1];
+    previous = index >= 0 ? s.history[index + 1] : null;
   if (!previous) {
     toast(t("noCompare"));
     return;
   }
   try {
     const comparison = await sourceClient.shot(previous.id);
-    if(sourceClient!==client || selectedId!==s.selectedShot?.id)return;
+    if(button!==$("compareShot") || button.disabled || sourceClient!==client || selectedId!==s.selectedShot?.id)return;
     s.comparison=comparison;
-    renderShotDetail();
+    redraw();
   } catch (error) {
     toast(explainError(error), true);
   }
@@ -2735,7 +2804,14 @@ function renderSettings() {
 }
 function renderSkinUpdateSetting() {
   const value=skinUpdater?.status ?? {phase:'disabled',enabled:false,chinaMirror:true};
-  const labels={available:value.enabled?'updateAvailable':'updateAvailableOff',disabled:'updateDisabled',waiting:'updateWaiting',checking:'updateChecking',installing:'updateInstalling',awaiting_confirmation:'updateConfirming',reload_pending:'updateReload',current:'updateCurrent',error:'updateError',unsupported:'updateUnsupported',pairing_required:'updatePairRequired',storage_error:'updateStorageError'};
+  const labels={
+    available:value.enabled?'updateAvailable':'updateAvailableOff',disabled:'updateDisabled',
+    waiting:'updateWaiting',scheduled:'updateScheduled',checking:'updateChecking',installing:'updateInstalling',
+    awaiting_confirmation:value.legacyConflict?(value.enabled?'updateLegacyBusy':'updateLegacyVerify'):'updateConfirming',
+    reload_pending:'updateReload',current:'updateCurrent',error:'updateError',unsupported:'updateUnsupported',
+    pairing_required:'updatePairRequired',storage_error:'updateStorageError',stable_required:'updateStableRequired'
+  };
+  $('skinUpdateLegacyRelease').hidden=!(value.legacyConflict&&!value.enabled&&isUsageEnvironment(skinUpdateContext()));
   $('skinUpdateEnabled').setAttribute('aria-checked',String(value.enabled));
   $('skinUpdateEnabled').textContent=t(value.enabled?'settingOn':'settingOff');
   $('skinCurrentVersion').textContent='OneCup · '+t('currentSkinVersion')+' '+SKIN_VERSION;
@@ -2750,6 +2826,17 @@ function renderSkinUpdateSetting() {
   if(pairHelp){pairHelp.hidden=!pairVisible||!s.skinPairNotice;pairHelp.textContent=pairVisible&&s.skinPairNotice?t(s.skinPairNotice):'';}
   $('skinUpdateCheck').disabled=['checking','installing','reload_pending'].includes(value.phase);
   $('skinUpdateStatus').textContent=t(labels[value.phase]??'updateWaiting')+(value.version?' · '+value.version:'')+(value.preferenceSaved===false&&value.phase!=='storage_error'?' '+t('updatePreferenceUnsaved'):'')+(['checking','current','available','error'].includes(value.phase)&&value.source?' · '+(value.source==='china'?'China / Gitee':value.fallback?'GitHub（'+(s.language==='zh'?'已回退':'fallback')+'）':'GitHub'):'');
+  const issue=cupReporter?.pendingIssue;
+  if(issue){
+    const reasons={
+      history:issue.backedUp?["历史暂不可读，已在本机保留待补记录","History unavailable, backed up locally"]:["历史暂不可读","History unavailable"],
+      storage:["请检查本机存储","Check local storage"],source:["请切回原服务器","Reconnect to original server"],
+      too_large:["记录过大，已保留在本机","Record too large. Kept on this device."],
+      conflict:["记录冲突，已保留在本机","Record conflict. Kept on this device."],
+      invalid:["未被接收，已保留在本机","Record rejected. Kept on this device."],
+      retry:["暂时失败，等待重试","Waiting to retry"]};
+    $('skinUpdateStatus').textContent+=' · '+(s.language==='zh'?'待补记录 ':'Pending shot ')+(issue.shotId??'—')+' · '+(reasons[issue.reason]??reasons.retry)[s.language==='zh'?0:1];
+  }
 }
 function skinUpdateContext() {
   const grinder=client?.grinder?.cachedState;
@@ -2763,8 +2850,8 @@ function skinUpdateContext() {
        (grinder?.connected && grinder.state !== 'idle'))));
   const dialog=[...document.querySelectorAll('.overlay:not([hidden]),[role="dialog"],[aria-modal="true"]')].some(el=>el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden');
   return {pageUrl:location.href,apiUrl:s.baseUrl,host:window.__DECENT_HOST__,connection:s.connection,settings:s.settings,machineState:machineState(),nativeCommit:s.info?.commit,
-    busy:s.busy||Boolean(s.awaiting)||running()||cupReporter?.hasPendingLocal===true,
-    canInstall:!s.skinUpdating&&!s.modal&&!dialog&&!s.stopPending&&!s.stopAwaiting&&!s.displayDirty&&!s.favoriteBusy&&!s.scaleBusy&&!s.scaleTimerBusy&&!s.workflowConflict&&s.inventorySync?.status!=='pending'&&!grinderBusy&&!dirty()&&!hotWaterDirty()&&window.ceramicUI?.canAutoUpdate?.()===true};
+    busy:s.busy||Boolean(s.awaiting)||running()||Boolean(s.reviewWrites)||cupReporter?.hasPendingLocal===true,
+    canInstall:!s.skinUpdating&&!s.modal&&!dialog&&!s.stopPending&&!s.stopAwaiting&&!s.displayDirty&&!s.favoriteBusy&&!s.scaleBusy&&!s.scaleTareBusy&&!s.scaleTimerBusy&&!s.workflowConflict&&s.inventorySync?.status!=='pending'&&!grinderBusy&&!dirty()&&!hotWaterDirty()&&window.ceramicUI?.canAutoUpdate?.()===true};
 }
 let stopSettingsScrollFade = null;
 function openSettings() {
@@ -2909,14 +2996,24 @@ $("powerButton").onclick = () =>
   sendCommand(machineState() === "sleeping" ? "wake" : "sleep");
 $("tareButton").onclick = async () => {
   if ($("tareButton").disabled) return;
-  $("tareButton").disabled = true;
+  const owner = client, id = owner.lastPrimaryScaleId;
+  const current = () => owner === client && id === owner.lastPrimaryScaleId;
+  s.scaleTareBusy = true;
+  renderDevicesAndAmbient();
   try {
-    await client.tare();
-    status(t("scaleTared"));
+    await owner.tare(() => {
+      const live = owner.connection;
+      if (!current() || !id || !live.scaleConnected || live.scaleStale || live.scaleStreamConnected === false)
+        throw new Error(t("scaleStale"));
+    });
+    if (current()) status(t("scaleTared"));
   } catch (error) {
-    toast(explainError(error), true);
+    if (current()) toast(explainError(error), true);
   } finally {
-    render();
+    if (owner === client) {
+      s.scaleTareBusy = false;
+      renderDevicesAndAmbient();
+    }
   }
 };
 $("historyButton").onclick = () => openHistory();
@@ -2924,22 +3021,34 @@ $("shotHistoryButton").onclick = () =>
   openHistory(document.body.dataset.ceramicScreen === "taste" ? s.runId : null);
 $("lastShotButton").onclick = () =>
   openHistory((s.lastShot ?? s.history[0])?.id);
-$("refreshHistory").onclick = () => refreshHistory(true);
+$("refreshHistory").onclick = () => leaveHistory(() => openHistory(s.selectedShot?.id, true));
 $("historyList").onclick = (e) => {
   const b = e.target.closest("[data-shot-id]");
-  if (b) selectShot(b.dataset.shotId);
+  if (b) leaveHistory(() => selectShot(b.dataset.shotId));
 };
 $("themeButton").onclick = $("settingsTheme").onclick = () =>
   setTheme(s.theme === "light" ? "dark" : "light");
 $("languageButton").onclick = $("settingsLanguage").onclick = toggleLanguage;
 $("settingsButton").onclick = $("connectionButton").onclick = openSettings;
 $("skinUpdateEnabled").onclick = () => { skinUpdater?.setEnabled(!skinUpdater.enabled); renderSkinUpdateSetting(); };
+$('skinUpdateLegacyRelease').onclick=async event=>{
+  const button=event.currentTarget;
+  button.disabled=true;
+  try { if(!await skinUpdater.confirmLegacyIdle())toast(t('updateLegacyFailed'),true); }
+  finally { button.disabled=false;renderSkinUpdateSetting(); }
+};
 $('skinUpdatePair').onclick=async()=>{
   try { await copyPairingPublicKey(skinUpdateContext()); s.skinPairNotice='updatePairHint'; }
   catch { s.skinPairNotice='updatePairCopyFailed'; }
   renderSkinUpdateSetting();
 };
-$("skinUpdateCheck").onclick = () => { void skinUpdater?.checkNow(); };
+$("skinUpdateCheck").onclick = async () => {
+  if(cupReporter?.pendingIssue){
+    try { await cupReporter.flush({force:true}); } catch(error) { toast(explainError(error),true); }
+    renderSkinUpdateSetting();
+  }
+  void skinUpdater?.checkNow();
+};
 $("chinaMirrorEnabled").onclick = () => { skinUpdater?.setChinaMirrorEnabled(!skinUpdater.chinaMirrorEnabled); renderSkinUpdateSetting(); };
 for (const id of ["activeBrightness","sleepBrightness","rotationMinutes"]) $(id).oninput = () => {
   s.displayDraft = {...(s.displayDraft ?? s.displaySettings?.preferences ?? DEFAULT_DISPLAY_PREFERENCES),[id]:Number($(id).value)};
@@ -2979,16 +3088,17 @@ $("chartWrap").onpointerdown = showChartCursor;
 $("chartWrap").onpointerleave = () => ($("chartTooltip").hidden = true);
 document
   .querySelectorAll("[data-close]")
-  .forEach((b) => (b.onclick = closeDialog));
+  .forEach((b) => (b.onclick = requestDialogClose));
 document.querySelectorAll(".overlay").forEach((el) =>
   el.addEventListener("pointerdown", (e) => {
-    if (e.target === el) closeDialog();
+    if (e.target === el) requestDialogClose();
   }),
 );
 document.addEventListener("keydown", (e) => {
-  if (e.target.closest?.(".gp-overlay")) return;
+  if (e.target.closest?.(".gp-overlay, dialog.ceramic-message")) return;
   if (e.key === "Escape" && s.modal) {
-    closeDialog();
+    e.preventDefault();
+    requestDialogClose();
     return;
   }
   if (s.modal === "keypadDialog") {
@@ -3376,8 +3486,9 @@ function renderDevicesAndAmbient() {
   }
   if ($("scalePanelWeight")) {
     $("scalePanelWeight").textContent = s.connection.scaleStale ? scaleReadLabel : `${fmt(s.snapshot.scale?.weight)} g`;
-    $("scalePanelTare").disabled =
-      !s.connection.scaleConnected || running() || s.connection.scaleStale;
+    $("tareButton").disabled = $("scalePanelTare").disabled =
+      !s.connection.connected || !s.connection.scaleConnected || s.connection.scaleStale ||
+      s.connection.scaleStreamConnected === false || running() || s.busy || !!s.scaleTareBusy;
     document
       .querySelectorAll("[data-timer]")
       .forEach(
@@ -3925,7 +4036,7 @@ function openGallery(preserve = false) {
   openDialog("galleryDialog");
 }
 
-window.ceramicUI=mountCeramic({state:s,get client(){return client},render,notice:toast,explainError,viewOf,shotYield,machineState,running,editable,canStart:canStartFromScreen,openDialog,closeDialog,openProfiles,command:sendCommand,
+window.ceramicUI=mountCeramic({state:s,get client(){return client},render,notice:toast,explainError,viewOf,shotYield,machineState,running,editable,canStart:canStartFromScreen,openDialog,closeDialog,openProfiles,command:sendCommand,withWrite,
 onAssessmentSaved:(shot,feedback,sourceClient)=>cupReporter?.enqueue(shot,{type:'assessment_saved',feedback,client:sourceClient}).catch(()=>{}),
 retryInventory:()=>s.mode==="finished"&&s.lastShot?.id===s.runId?syncFinishedInventory(s.lastShot):Promise.resolve(),
 retryFinishedShot:()=>s.mode==="finished"&&s.runId?loadFinishedShot(s.runId,{retry:true}):Promise.resolve(),
@@ -3966,11 +4077,17 @@ window.onlineProfiles = mountOnlineProfiles({getClient:()=>client,getLanguage:()
  onLibrary:entries=>{s.profiles=entries;renderProfiles();},
  onBrowseLocal:entry=>{if(entry){window.profileLibrary?.open(entry);s.selectedProfile=entry;s.selectedProfileUnavailable=false;s.profileSelectionRevision=(s.profileSelectionRevision??0)+1;s.favoriteOnly=false;$("profileSearch").value='';}renderProfiles();scrollSelectedProfile(s.profileDialogSequence);},notice:toast,explainError});
 
+function renderUpdateNotice(value){
+  const ownNotice=Object.values(strings).some(lang=>s.error===lang.updateLegacyStatus||s.error===lang.updateConfirming);
+  if(value.phase==='awaiting_confirmation'&&(!s.error||ownNotice))
+    status(t(value.legacyConflict?'updateLegacyStatus':'updateConfirming'),true);
+  else if(value.phase!=='awaiting_confirmation'&&ownNotice)status('');
+}
 // This module is created after the tasting UI so pending drafts can block reloads.
 skinUpdater=createSkinUpdater({prepareInstall:preparePairedInstall,readReceipt:readPairedReceipt,currentVersion:SKIN_VERSION,getClient:()=>client,getContext:skinUpdateContext,onStatus:value=>{
-  const blocked=['installing','awaiting_confirmation'].includes(value.phase),changed=Boolean(s.skinUpdating)!==blocked;
+  const blocked=value.blocked,changed=Boolean(s.skinUpdating)!==blocked;
   s.skinUpdating=blocked;renderSkinUpdateSetting();if(changed)render();
-  if(value.phase==='awaiting_confirmation')status(t('updateConfirming'),true);
+  renderUpdateNotice(value);
 }});
 skinUpdater.start();
 

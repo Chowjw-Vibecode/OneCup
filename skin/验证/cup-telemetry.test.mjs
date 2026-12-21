@@ -8,7 +8,7 @@ const shot={id:'cup-1',timestamp:'2026-11-12T01:02:03Z',stopReason:'targetWeight
 function fixture(options={}){
  const values=options.values??new Map(),pending=options.pending??new Map(),calls=[],errors=[];let time=1000000,context={pageUrl:'http://localhost:25123/',apiUrl:'http://localhost:8080',host:{app:'decent.app',platform:'android'},settings:{simulatedDevices:[]},connection:{connected:true,machineConnected:true,stale:false},machineState:'idle',busy:false};
  const client={async get(p){if(p.endsWith('?full=1')){const prefix=p.slice(0,-7)+'/';return Object.fromEntries([...values].filter(([k])=>k.startsWith(prefix)).map(([k,v])=>[k.slice(prefix.length),copy(v)]))}return copy(values.get(p)??null)},async post(p,v){if(options.failStore?.(p))throw Error('store unavailable');values.set(p,copy(v))},async delete(p){values.delete(p)},async shot(id){return {...copy(shot),id}}};
- const reporter=createCupReporter({getContext:()=>context,getClient:()=>client,getInstallationId:()=>options.identity===false?null:'a'.repeat(32),getMetadata:()=>({machineInfo:{serialNumber:'test-123',model:'DE1Pro',version:'1358'},info:{fullVersion:'0.9.1+3000',localIp:'192.168.1.1'},host:{platform:'android'},onecupVersion:'0.2.40'}),cryptoImpl:webcrypto,fetchImpl:async(u,init)=>{calls.push({u,init,event:JSON.parse(init.body)});if(options.fetch)return options.fetch(u,init);return {ok:true,json:async()=>({accepted:true,event_id:JSON.parse(init.body).event_id})}},now:()=>time,setTimer:()=>1,clearTimer:()=>{},events:null,wait:async()=>{},pendingStorage:{getItem:k=>pending.get(k)??null,setItem:(k,v)=>pending.set(k,v)},onError:(e,d)=>errors.push({e,d})});
+ const reporter=createCupReporter({getContext:()=>context,getClient:()=>client,getInstallationId:()=>options.identity===false?null:'a'.repeat(32),getMetadata:()=>({machineInfo:{serialNumber:'test-123',model:'DE1Pro',version:'1358'},info:{fullVersion:'0.9.1+3000',localIp:'192.0.2.22'},host:{platform:'android'},onecupVersion:'0.2.40'}),cryptoImpl:webcrypto,fetchImpl:async(u,init)=>{calls.push({u,init,event:JSON.parse(init.body)});if(options.fetch)return options.fetch(u,init);return {ok:true,json:async()=>({accepted:true,event_id:JSON.parse(init.body).event_id})}},now:()=>time,setTimer:()=>1,clearTimer:()=>{},events:null,wait:async()=>{},pendingStorage:{getItem:k=>pending.get(k)??null,setItem:(k,v)=>pending.set(k,v)},onError:(e,d)=>errors.push({e,d})});
  return {reporter,client,values,pending,calls,errors,get context(){return context},set context(v){context=v},advance:n=>time+=n};
 }
 const queued=f=>[...f.values].filter(([k])=>k.startsWith('/store/onecup-cup-outbox/'));
@@ -17,8 +17,8 @@ test('stable physical machine identity ignores installation/model/firmware and n
  assert.deepEqual(a,b);assert.match(a.machine_id,/^[a-f0-9]{64}$/);assert.deepEqual(await machineIdentity({},webcrypto),{machine_id:null,identity_status:'unknown'});
 });
 test('completed cup preserves profile, measurements and bean/taste fields; credentials and raw device identity excluded',async()=>{
- const f=fixture();await f.reporter.enqueue({...shot,measurements:[...shot.measurements,{deviceId:'secret',authorization:'secret',machine:{serialNumber:'secret',flow:2}}]},{bean:{id:'bean-1',name:'Bean A',roast:'light',weight:900},metadata:{machineInfo:{serialNumber:'test-123',model:'DE1Pro',version:'1358'},info:{fullVersion:'0.9.1+3000',localIp:'192.168.1.1'},onecupVersion:'0.2.40'}});
- assert.equal(queued(f).length,1);const body=queued(f)[0][1].event;assert.equal(body.payload.profile.title,'Test');assert.equal(body.payload.result.actualYield,null);assert.equal(body.payload.result.last_recorded_scale_weight,36);assert.equal(body.payload.versions.firmware,'1358');assert.equal(body.payload.versions.system,null);assert.equal(body.payload.bean.roast,'light');assert(!JSON.stringify(body).includes('test-123'));assert(!JSON.stringify(body).includes('secret'));assert(!JSON.stringify(body).includes('192.168'));assert.equal(body.payload.measurements.length,3);
+ const f=fixture();await f.reporter.enqueue({...shot,measurements:[...shot.measurements,{deviceId:'secret',authorization:'secret',machine:{serialNumber:'secret',flow:2}}]},{bean:{id:'bean-1',name:'Bean A',roast:'light',weight:900},metadata:{machineInfo:{serialNumber:'test-123',model:'DE1Pro',version:'1358'},info:{fullVersion:'0.9.1+3000',localIp:'192.0.2.22'},onecupVersion:'0.2.40'}});
+ assert.equal(queued(f).length,1);const body=queued(f)[0][1].event;assert.equal(body.payload.profile.title,'Test');assert.equal(body.payload.result.actualYield,null);assert.equal(body.payload.result.last_recorded_scale_weight,36);assert.equal(body.payload.versions.firmware,'1358');assert.equal(body.payload.versions.system,null);assert.equal(body.payload.bean.roast,'light');assert(!JSON.stringify(body).includes('test-123'));assert(!JSON.stringify(body).includes('secret'));assert(!JSON.stringify(body).includes('192.0.2.22'));assert.equal(body.payload.measurements.length,3);
  f.reporter.start();await f.reporter.flush();assert.equal(f.calls.length,1);assert.equal(queued(f).length,0);assert.equal(f.calls[0].init.credentials,'omit');await f.reporter.enqueue(shot);await f.reporter.flush();assert.equal(f.calls.length,1);f.reporter.dispose();
 });
 test('network failure remains durable across reporter restart; retry interval is persisted',async()=>{
@@ -116,6 +116,35 @@ test('permanent client rejections retain data and alert; 408/429/5xx remain retr
  }
 });
 
+for(const [status,reason] of [[413,'too_large'],[409,'conflict'],[422,'invalid']]){
+ test('retained upload '+status+' stays visible after reopening without retries or blocking an update',async()=>{
+  const f=fixture({fetch:async()=>({ok:false,status})});
+  await f.reporter.enqueue(shot);f.reporter.start();await f.reporter.flush();
+  assert.equal(f.reporter.pendingIssue?.reason,reason);
+  f.reporter.dispose();
+  const g=fixture({values:f.values});
+  g.reporter.start();await g.reporter.flush();
+  assert.equal(g.reporter.pendingIssue?.shotId,shot.id);
+  assert.equal(g.reporter.pendingIssue?.reason,reason);
+  assert.equal(g.reporter.hasPendingLocal,false);
+  const base=g.context;
+  g.context={...base,apiUrl:'http://localhost:8081'};
+  assert.equal(g.reporter.pendingIssue,null);
+  const get=g.client.get;
+  g.client.get=async()=>{throw Error('offline')};
+  await g.reporter.flush({force:true});
+  assert.equal(g.reporter.pendingIssue,null);
+  g.client.get=get;
+  g.context=base;
+  const id=queued(g)[0][1].event.event_id;
+  g.values.set('/store/onecup-cup-receipts/'+id,{event_id:id});
+  await g.reporter.flush({force:true});
+  assert.equal(g.reporter.pendingIssue,null);
+  assert.equal(queued(g).length,0);
+  assert.equal(g.calls.length,0);g.reporter.dispose();
+ });
+}
+
 test('finished intent persists before a slow identity promise and enrichment remains scoped to its original API',async()=>{
  const f=fixture();let resolve;const identity=new Promise(r=>resolve=r),metadata={machineInfo:null,machine:{machine_id:null,identity_status:'unknown'}};
  f.reporter.remember('cup-1',{metadata,identityPromise:identity});assert([...f.pending.values()].some(v=>v.includes('cup-1')));
@@ -175,4 +204,78 @@ test('a receipt created during the attempt reservation prevents transport even w
  const f=fixture();await f.reporter.enqueue(shot);const original=f.client.post.bind(f.client);
  f.client.post=async(path,value)=>{await original(path,value);if(path.startsWith('/store/onecup-cup-outbox/')&&value.attempts===1){const id=path.split('/').at(-1);f.values.set('/store/onecup-cup-receipts/'+id,{event_id:id});f.values.delete(path)}};
  f.reporter.start();await f.reporter.flush();assert.equal(f.calls.length,0);assert.equal(queued(f).length,0);f.reporter.dispose();
+});
+
+test('saved history assessment survives later edits, retry and concurrent flush',async()=>{
+ const first=copy(shot);first.annotations={enjoyment:10,espressoNotes:'first'};
+ let fail=true;
+ const f=fixture({failStore:path=>fail&&path.includes('outbox')});
+ f.reporter.start();
+ const save=f.reporter.enqueue(first,{type:'assessment_saved'});
+ first.annotations={enjoyment:0,espressoNotes:'second'};
+ f.client.shot=async()=>first;
+ await Promise.all([assert.rejects(save),f.reporter.flush()]);
+ assert.equal(f.calls.length,0);f.reporter.dispose();
+ const g=fixture({values:f.values,pending:f.pending});
+ g.client.shot=async()=>assert.fail('must not read later history for a saved assessment');
+ await g.reporter.enqueue(first,{type:'assessment_saved'});
+ g.reporter.start();await g.reporter.flush({force:true});
+ assert.deepEqual(g.calls.map(c=>c.event.payload.taste.note).sort(),['first','second']);
+ assert.equal(new Set(g.calls.map(c=>c.event.event_id)).size,2);
+ assert.equal(g.calls.find(c=>c.event.payload.taste.note==='first').event.payload.taste.like,'like');
+ g.reporter.dispose();
+});
+test('assessment never changes revision or install identity after a lost native write response',async()=>{
+ const f=fixture(),post=f.client.post.bind(f.client);
+ f.client.post=async(p,v)=>{await post(p,v);throw Error('ack lost')};
+ const assessment=copy(shot);assessment.annotations={enjoyment:4,espressoNotes:'immutable'};
+ await assert.rejects(f.reporter.enqueue(assessment,{type:'assessment_saved'}));
+ const saved=queued(f)[0][1].event;
+ const g=fixture({values:f.values,pending:f.pending,identity:false});
+ g.reporter.start();await g.reporter.flush();
+ assert.equal(g.calls.length,1);assert.deepEqual(g.calls[0].event,saved);g.reporter.dispose();
+});
+test('history scores follow tasting thresholds and preserve explicit clearing',()=>{
+ for(const [enjoyment,like] of [[10,'like'],[8,'like'],[7,'neutral'],[4,'neutral'],[3,'dislike'],[0,'dislike'],[null,null]]){
+  const taste=cupPayload({...shot,annotations:{enjoyment}}).taste;
+  assert.equal(taste.like,like);assert.equal(taste.enjoyment,enjoyment);
+ }
+ assert.equal(cupPayload({...shot,annotations:{enjoyment:10}},{feedback:{like:null}}).taste.enjoyment,null);
+});
+test('new and previously queued payloads exclude unknown extensions, device config and media',async()=>{
+ const input=copy(shot);
+ input.workflow.context.extras={hyperex:{pulseCount:5,serverUrl:'private'},devices:['private'],image:'private',other:'private'};
+ input.measurements[0].scale.camera='private';input.annotations={config:'private',espressoNotes:'data:image/png;base64,private'};
+ const filtered=cupPayload(input);assert.equal(filtered.workflow.context.extras.hyperex.pulseCount,5);
+ assert(!JSON.stringify(filtered).includes('private'));
+ const f=fixture();await f.reporter.enqueue(shot);
+ queued(f)[0][1].event.payload.workflow.context.extras=input.workflow.context.extras;
+ f.reporter.start();await f.reporter.flush();
+ assert(!f.calls[0].init.body.includes('private'));f.reporter.dispose();
+});
+test('completed cup waits for final timestamp, duration, dose and yield independently',async()=>{
+ for(const field of ['timestamp','duration','actualDoseWeight','actualYield']){
+  const f=fixture();let reads=0;
+  f.client.shot=async()=>{
+   const current=copy(shot);const next=[null,21,36,36][reads++];
+   (field.startsWith('actual')?current.annotations:current)[field]=next;
+   return current;
+  };
+  f.reporter.remember(shot.id);f.reporter.start();await f.reporter.flush();
+  assert.equal(reads,4);assert.equal(f.calls[0].event.payload.result[field],36);f.reporter.dispose();
+ }
+});
+test('permanent 404 only releases update after native backup and survives lost WebView storage',async()=>{
+ let unavailable=true;
+ const f=fixture({failStore:path=>unavailable&&path.includes('recovery')});
+ f.client.shot=async()=>{throw Object.assign(Error('missing'),{status:404})};
+ f.reporter.remember(shot.id);f.reporter.start();
+ for(let i=0;i<3;i++){await f.reporter.flush();f.advance(900001)}
+ assert.equal(f.reporter.hasPendingLocal,true);assert.equal(f.reporter.pendingIssue.reason,'storage');
+ unavailable=false;await f.reporter.flush({force:true});
+ assert.equal(f.reporter.hasPendingLocal,false);assert.equal(f.reporter.pendingIssue.backedUp,true);
+ assert.equal(f.reporter.pendingIssue.shotId,shot.id);assert.equal(f.calls.length,0);f.reporter.dispose();
+ const g=fixture({values:f.values});g.reporter.start();await g.reporter.flush({force:true});
+ assert.equal(g.calls.length,1);assert.equal(g.calls[0].event.shot_id,shot.id);
+ assert(![...g.values.keys()].some(k=>k.includes('recovery')));g.reporter.dispose();
 });

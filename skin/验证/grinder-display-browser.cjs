@@ -2,8 +2,9 @@
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),http=require('node:http');
 const root=path.resolve(__dirname,'..');
+const styles=fs.readFileSync(path.join(root,'index.html'),'utf8').match(/<link rel="stylesheet" [^>]+>/g).join('\n');
 const html=`<!doctype html><html lang="zh" data-theme="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/ceramic.css"><link rel="stylesheet" href="/typography.css"><link rel="stylesheet" href="/grinder.css">
+${styles}<link rel="stylesheet" href="/grinder.css">
 <button id="grinderButton" class="device-shortcut"><span>研磨</span><i></i></button><div id="grinderHost"></div>
 <script type="module">
 import {createGrinderClient} from '/grinder.js';
@@ -50,6 +51,11 @@ window.lab={api,calls,panel,
    await page.route('**/*',r=>new URL(r.request().url()).origin===origin?r.continue():r.abort());
    await page.goto(origin+'/fixture');await page.waitForFunction(()=>window.lab&&document.querySelector('.gp-dialog.is-running'));
    await page.evaluate(t=>document.documentElement.dataset.theme=t,theme);await page.evaluate(()=>document.fonts.ready);
+   assert(await page.locator('.gp-brand img').evaluate(async logo=>{
+    await logo.decode();
+    const box=logo.getBoundingClientRect(),header=logo.closest('.gp-header').getBoundingClientRect();
+    return box.width>0&&box.height>0&&box.bottom<=header.bottom+1&&box.right<=header.right+1;
+   }),'Logo must fit inside the grinder header');
    await page.evaluate(()=>lab.nodes={start:document.querySelector('[data-gp=start]'),stop:document.querySelector('.gp-run-actions [data-gp=stop]')});
    const snapshot=()=>page.evaluate(()=>{
     const start=document.querySelector('[data-gp=start]'),stop=document.querySelector('.gp-run-actions [data-gp=stop]');

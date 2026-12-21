@@ -33,7 +33,7 @@ test('default is off and makes no network or storage writes until explicitly ena
 
 test('native loopback, health, no simulation, idle and explicit clean-draft predicate are all required',()=>{
  const context=native();assert(canAutoInstall(context));
- for(const patch of [{host:null},{pageUrl:'http://127.0.0.1:25123/'},{apiUrl:'http://192.168.31.46:8080'},{pageUrl:'http://localhost:25123/?scene=taste'},{canInstall:false},{busy:true},{settings:{}},{settings:{simulatedDevices:['mock']}},{connection:{connected:true,machineConnected:true,stale:true}},{machineState:'espresso'},{machineState:'steam'},{machineState:'flush'},{machineState:'hotwater'},{machineState:'heating'}])assert.equal(canAutoInstall({...context,...patch}),false,JSON.stringify(patch));
+ for(const patch of [{host:null},{pageUrl:'http://127.0.0.1:25123/'},{apiUrl:'http://192.0.2.22:8080'},{pageUrl:'http://localhost:25123/?scene=taste'},{canInstall:false},{busy:true},{settings:{}},{settings:{simulatedDevices:['mock']}},{connection:{connected:true,machineConnected:true,stale:true}},{machineState:'espresso'},{machineState:'steam'},{machineState:'flush'},{machineState:'hotwater'},{machineState:'heating'}])assert.equal(canAutoInstall({...context,...patch}),false,JSON.stringify(patch));
 });
 
 test('enabling waits 60 seconds, installs only this skin URL, verifies exact version, then reloads',async()=>{
@@ -41,6 +41,30 @@ test('enabling waits 60 seconds, installs only this skin URL, verifies exact ver
  assert.deepEqual(f.calls.filter(c=>c[0]==='post'),[['post','/webui/skins/install/url',{url:'https://github.com/Chowjw-Vibecode/OneCup/releases/download/v0.2.29-rc.13/onecup-0.2.29-rc.13.zip'}]]);
  assert.equal(f.calls.find(c=>c[0]==='fetch')[1],RELEASES_URL);assert.equal(f.calls.find(c=>c[0]==='fetch')[2].credentials,'omit');assert.equal(f.calls.find(c=>c[0]==='fetch')[2].referrerPolicy,'no-referrer');
  assert.deepEqual(f.calls.filter(c=>c[0]==='get').map(c=>c[1]),['/webui/skins/this-cup','/machine/state','/webui/skins/this-cup']);assert.equal(f.updater.status.phase,'reload_pending');assert.equal(JSON.parse(f.values.get(UPDATE_STORAGE_KEY)).pending,null);f.updater.dispose();
+});
+
+test('清空本地存储后，下次检查解除待确认状态，不回写旧安装记录',async()=>{
+ const f=fixture({install:async()=>({})});
+ f.updater.start();f.updater.setEnabled(true);await f.advance(60_000);
+ assert.equal(f.updater.status.phase,'awaiting_confirmation');assert.equal(f.updater.status.blocked,true);
+ assert(JSON.parse(f.values.get(UPDATE_STORAGE_KEY)).pending);
+ f.values.clear();const count=f.calls.length;await f.advance(60_000);
+ assert.equal(f.updater.status.phase,'disabled');assert.equal(f.updater.status.blocked,false);
+ assert.equal(f.updater.status.version,null);assert.equal(f.calls.length,count);
+ f.updater.setEnabled(true);
+ assert.equal(JSON.parse(f.values.get(UPDATE_STORAGE_KEY)).pending,null);
+ f.updater.dispose();
+});
+
+test('读回版本途中清空存储，旧回执不再拥有安装记录或触发重载',async()=>{
+ const f=fixture({install:async()=>({}),readback:()=>{
+  f.values.clear();return {id:'this-cup',version:'0.2.29-rc.13'};
+ }});
+ f.updater.start();f.updater.setEnabled(true);await f.advance(60_000);
+ assert.equal(f.calls.filter(c=>c[0]==='post').length,1);
+ assert.equal(f.updater.status.phase,'disabled');assert.equal(f.updater.status.blocked,false);
+ assert.equal(f.values.has(UPDATE_STORAGE_KEY),false);assert.equal(f.reloads,0);
+ f.updater.dispose();
 });
 
 test('preference survives reopen and failed persistence is explicit and blocks installs',async()=>{
@@ -400,4 +424,171 @@ test('an old result cannot release a different attempt for the same URL and vers
   assert.equal(f.reloads,0);assert.equal(f.checks,1);assert.equal(f.updater.status.phase,'awaiting_confirmation');
   assert.deepEqual(JSON.parse(f.values.get(UPDATE_STORAGE_KEY)).pending,replacement);f.updater.dispose();
  }
+});
+
+test('clearing the update preference cancels scheduled installation',async()=>{
+ const f=fixture(); f.updater.start();f.updater.setEnabled(true);f.values.delete(UPDATE_STORAGE_KEY);
+ await f.advance(60000);assert.equal(f.checks,0);assert.equal(f.updater.enabled,false);
+});
+test('only a definitive download failure or a finished rejection releases pending',async()=>{
+ const error="Couldn't install the skin. Check your internet connection and try again.";
+ for(const code of [500,403,404,502]){
+  const f=fixture({prepareInstall:async()=>Object.assign(async()=>{}, {attempt:'abc'}),readReceipt:async()=>({state:'finished',status:code,error})});
+  f.context.nativeCommit='875b7a6adc6ec11bcb0afa7113efc605fedc7861';
+  f.updater.start();f.updater.setEnabled(true);await f.updater.checkNow();
+  assert.equal(!!JSON.parse(f.values.get(UPDATE_STORAGE_KEY)).pending,code===502);
+ }
+});
+test('conflict tracks the accepted job instead of polling the rejected attempt',async()=>{
+ const reads=[];
+ const f=fixture({prepareInstall:async()=>Object.assign(async()=>{throw {status:409,details:{code:'pending',source:'github',version:'0.2.30',attempt:'first'}}},{attempt:'second'}),
+ readReceipt:async(_,id)=>{reads.push(id);return {state:'running'}}});
+ f.updater.start();f.updater.setEnabled(true);await f.updater.checkNow();
+ assert.deepEqual(reads,['first']);assert.equal(JSON.parse(f.values.get(UPDATE_STORAGE_KEY)).pending.attempt,'first');
+});
+test('a confirmed lower active version resolves the conflict without submitting the higher one twice',async()=>{
+ for(const failed of [true,false]){
+  let count=0;
+  const f=fixture({currentVersion:'0.2.47',installed:'0.2.47',fetch:async()=>({ok:true,json:async()=>[release('0.2.49')]}),
+   prepareInstall:async()=>Object.assign(async()=>{count++;throw {status:409,details:{code:'pending',source:'github',version:'0.2.48',attempt:'A'}}},{attempt:'B'}),
+   readReceipt:async(_,id)=>{assert.equal(id,'A');return failed?{state:'finished',status:403}:{state:'running'}}});
+  f.updater.start();f.updater.setEnabled(true);await f.updater.checkNow();
+  if(!failed){f.setInstalled('0.2.48');await f.updater.checkNow();}
+  assert.equal(JSON.parse(f.values.get(UPDATE_STORAGE_KEY)).pending,null);
+  assert.equal(f.updater.status.phase,failed?'pairing_required':'reload_pending');
+  assert.equal(count,1);
+ }
+});
+test('native direct GitHub download proof releases the lock without replay',async()=>{
+ const f=fixture({install:async()=>{throw {status:500,details:{error:"Couldn't install the skin. Check your internet connection and try again."}}}});
+ f.context.nativeCommit='875b7a6adc6ec11bcb0afa7113efc605fedc7861';
+ f.updater.start();f.updater.setEnabled(true);await f.updater.checkNow();
+ assert.equal(f.updater.status.phase,'error');
+ assert.equal(JSON.parse(f.values.get(UPDATE_STORAGE_KEY)).pending,null);
+ assert.equal(f.calls.filter(([kind])=>kind==='post').length,1);
+});
+
+test('legacy busy response watches native progress across reopen, never rejected B',async()=>{
+ const values=new Map([[CHINA_MIRROR_STORAGE_KEY,'false']]);
+ let posts=0,reads=0;
+ const opts={values,installed:'0.2.47',currentVersion:'0.2.47',fetch:async()=>({ok:true,json:async()=>[release('0.2.49')]}),
+  prepareInstall:async()=>Object.assign(async()=>{posts++;throw {status:409,details:{code:'pending'}}},{attempt:'B'}),
+  readReceipt:async()=>{reads++;throw Error('404')}};
+ const first=fixture(opts);first.updater.start();first.updater.setEnabled(true);await first.updater.checkNow();
+ first.updater.dispose();
+ const second=fixture(opts);second.updater.start();await second.updater.checkNow();
+ assert.equal(second.updater.status.phase,'awaiting_confirmation');
+ second.setInstalled('0.2.48');await second.advance(120000);
+ assert.equal(second.updater.status.phase,'reload_pending');assert.equal(posts,1);assert.equal(reads,0);
+});
+
+test('a saved check deadline is not proof of a successful check after reload',async()=>{
+ for(const response of [()=>{throw Error('offline')},()=>({ok:true,json:async()=>({error:'bad response'})})]){
+  const f=fixture({fetch:response});f.updater.start();f.updater.setEnabled(true);await f.updater.checkNow();
+  assert.equal(f.updater.status.phase,'error');f.updater.dispose();
+  const reopened=fixture({values:f.values,fetch:()=>({ok:true,json:async()=>[]})});
+  reopened.updater.start();await reopened.advance(61000);
+  assert.equal(reopened.checks,0);assert.equal(reopened.updater.status.phase,'scheduled');
+  await reopened.updater.checkNow();assert.equal(reopened.checks,1);assert.equal(reopened.updater.status.phase,'current');
+  reopened.updater.dispose();
+ }
+});
+const legacyPending={waitAbove:'0.2.47',version:'0.2.49',apiOrigin:native().apiUrl,
+ url:'https://github.com/Chowjw-Vibecode/OneCup/releases/download/v0.2.49/onecup-0.2.49.zip'};
+function legacyFixture(pending=legacyPending,enabled=false){
+ const values=new Map([[UPDATE_STORAGE_KEY,savedUpdate(pending,enabled)]]);
+ const f=fixture({values,currentVersion:'0.2.47',installed:'0.2.47'});
+ f.updater.start();return f;
+}
+test('legacy busy is not an accepted install; only explicit confirmation while opted out can dismiss it',async()=>{
+ const f=legacyFixture(legacyPending,true);
+ assert.equal(f.updater.status.legacyConflict,true);assert.equal(f.updater.status.version,null);
+ assert.equal(await f.updater.confirmLegacyIdle(),false);
+ f.updater.setEnabled(false);await f.advance(900000);
+ assert.equal(f.updater.status.legacyConflict,true);
+ assert.equal(await f.updater.confirmLegacyIdle(),true);
+ assert.equal(f.updater.status.phase,'disabled');
+ assert.equal(JSON.parse(f.values.get(UPDATE_STORAGE_KEY)).pending,null);
+ f.updater.dispose();
+ const g=fixture({values:f.values});g.updater.start();await g.advance(3600000);
+ assert.equal(g.updater.status.phase,'disabled');assert.equal(g.calls.length,0);
+ assert.equal(f.calls.every(([kind,path])=>kind==='get'&&path==='/webui/skins/this-cup'),true);
+});
+test('no manual clearing for signed or ambiguous submissions, offline reads, wrong hosts or rollbacks',async()=>{
+ const {waitAbove,...other}=legacyPending;
+ for(const kind of ['signed','ambiguous','offline','wrong-host','rollback','wrong-skin']){
+  const pending=kind==='signed'?{...other,attempt:'real'}:kind==='ambiguous'?other:legacyPending;
+  const f=legacyFixture(pending);
+  if(kind==='offline')f.client.get=async()=>{throw Error('offline')};
+  if(kind==='wrong-host')f.context.apiUrl='http://localhost:9999';
+  if(kind==='rollback')f.setInstalled('0.2.46');
+  if(kind==='wrong-skin')f.client.get=async()=>({id:'other',version:'0.2.47'});
+  assert.equal(await f.updater.confirmLegacyIdle(),false,kind);
+  assert.deepEqual(JSON.parse(f.values.get(UPDATE_STORAGE_KEY)).pending,pending);
+  assert.equal(f.calls.some(([k])=>k==='post'),false);f.updater.dispose();
+ }
+});
+test('manual legacy recovery respects another page and never clears replacement work',async()=>{
+ for(const kind of ['before','during','opt-in','disposed','origin']){
+  const f=legacyFixture();
+  const other={...legacyPending,waitAbove:'0.2.46'};
+  const replace=()=>f.values.set(UPDATE_STORAGE_KEY,savedUpdate(other,false));
+  if(kind==='before')replace();
+  f.client.get=async()=>{
+    if(kind==='during')replace();
+    if(kind==='opt-in')f.values.set(UPDATE_STORAGE_KEY,savedUpdate(legacyPending,true));
+    if(kind==='disposed')f.updater.dispose();
+    if(kind==='origin')f.context.apiUrl='http://localhost:9998';
+    return {id:'this-cup',version:'0.2.47'};
+  };
+  assert.equal(await f.updater.confirmLegacyIdle(),false,kind);
+  const result=JSON.parse(f.values.get(UPDATE_STORAGE_KEY));
+  assert.deepEqual(result.pending,['before','during'].includes(kind)?other:legacyPending);
+  assert.equal(result.enabled,kind==='opt-in');f.updater.dispose();
+ }
+});
+test('legacy manual verification recognizes an actual upgrade without treating it as cancelled',async()=>{
+ const f=legacyFixture();f.setInstalled('0.2.48');
+ assert.equal(await f.updater.confirmLegacyIdle(),true);
+ assert.equal(f.updater.status.phase,'reload_pending');assert.equal(f.updater.status.version,'0.2.48');
+ assert.equal(f.reloads,0);assert.deepEqual(f.calls,[['get','/webui/skins/this-cup']]);
+});
+test('paired prerelease sources and targets do not enter the rapid retry path or fall back to native',async()=>{
+ const {preparePairedInstall}=await import('../update-pairing.js');
+ for(const [installed,next] of [['0.2.48-rc.1','0.2.48'],['0.2.48-rc.1','0.2.48-rc.2'],['v0.2.47','0.2.48']]){
+  let requests=0;
+  const f=fixture({currentVersion:installed,installed,fetch:async()=>({ok:true,json:async()=>[release(next)]}),
+    prepareInstall:(ctx,target)=>preparePairedInstall(ctx,target,{keys:async()=>({}),fetchImpl:async()=>{requests++;throw Error('unexpected challenge')}})});
+  f.updater.start();f.updater.setEnabled(true);await f.updater.checkNow();
+  assert.equal(f.updater.status.phase,'stable_required');await f.advance(900000);
+  assert.equal(f.checks,1);assert.equal(requests,0);
+  assert.equal(f.calls.some(([kind])=>kind==='post'),false);
+  assert.equal(JSON.parse(f.values.get(UPDATE_STORAGE_KEY)).pending,null);
+  f.updater.dispose();
+ }
+});
+test('legacy recovery stays blocked when preferences cannot be read or written',async()=>{
+ for(const step of ['getItem','setItem']){
+  const storage={getItem:k=>k===UPDATE_STORAGE_KEY?savedUpdate(legacyPending,false):null,setItem(){}};
+  const f=fixture({storage,installed:'0.2.47'});f.updater.start();
+  storage[step]=()=>{throw Error('failed')};
+  assert.equal(await f.updater.confirmLegacyIdle(),false);
+  assert.equal(f.updater.status.phase,'storage_error');
+  assert.equal(f.updater.status.blocked,true);
+  f.updater.dispose();
+ }
+});
+test('two legacy conflicts may reuse the same helper challenge but never the same local confirmation',async()=>{
+ const opts={currentVersion:'0.2.47',installed:'0.2.47',fetch:async()=>({ok:true,json:async()=>[release('0.2.49')]}),
+  prepareInstall:async()=>Object.assign(async()=>{throw {status:409,details:{code:'pending'}}},{attempt:'reused'})};
+ async function conflict(){
+  const f=fixture(opts);f.updater.start();f.updater.setEnabled(true);await f.updater.checkNow();f.updater.setEnabled(false);
+  return f;
+ }
+ const a=await conflict(),b=await conflict();
+ const replacement=b.values.get(UPDATE_STORAGE_KEY);
+ a.client.get=async()=>{a.values.set(UPDATE_STORAGE_KEY,replacement);return {id:'this-cup',version:'0.2.47'}};
+ assert.equal(await a.updater.confirmLegacyIdle(),false);
+ assert.equal(a.values.get(UPDATE_STORAGE_KEY),replacement);assert.equal(a.updater.status.blocked,true);
+ a.updater.dispose();b.updater.dispose();
 });

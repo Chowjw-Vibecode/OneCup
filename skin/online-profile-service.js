@@ -1,4 +1,5 @@
-import {profileExecutionKey} from './client.js?v=0.2.47';
+import {validateEditorProfile} from './profile-editor.js?v=0.2.48';
+import {profileExecutionKey} from './client.js?v=0.2.48';
 export const CATALOG_BASE='https://raw.githubusercontent.com/decentespresso/decaid/main/assets/defaultProfiles/';
 export class OnlineProfileError extends Error {constructor(code){super(code);this.code=code;}}
 const fail=code=>{throw new OnlineProfileError(code);};
@@ -10,15 +11,16 @@ export function normalizeOnlineProfile(raw){
  const beverage=raw.beverage_type||'espresso';if(beverage!=='espresso')fail('notEspresso');
  const profile={version:raw.version==null?null:String(raw.version),title:raw.title.trim(),author:typeof raw.author==='string'?raw.author:'',notes:typeof raw.notes==='string'?raw.notes:'',beverage_type:beverage,
   tank_temperature:numeric(raw.tank_temperature),target_volume_count_start:numeric(raw.target_volume_count_start),target_weight:numeric(raw.target_weight,true),target_volume:numeric(raw.target_volume,true)};
- if(!Number.isInteger(profile.target_volume_count_start))fail('invalidProfile');
  profile.steps=raw.steps.map(s=>{
   if(!obj(s)||!['pressure','flow'].includes(s.pump)||!['fast','smooth'].includes(s.transition)||!['coffee','water'].includes(s.sensor)||typeof s.name!=='string')fail('invalidProfile');
   const v={name:s.name,pump:s.pump,transition:s.transition,volume:numeric(s.volume),seconds:numeric(s.seconds),weight:numeric(s.weight,true),temperature:numeric(s.temperature),sensor:s.sensor,[s.pump]:numeric(s[s.pump]),limiter:null,exit:null};
-  if(v.seconds<0)fail('invalidProfile');
   if(s.limiter!=null){if(!obj(s.limiter))fail('invalidProfile');v.limiter={value:numeric(s.limiter.value),range:numeric(s.limiter.range)};}
   if(s.exit!=null){if(!obj(s.exit)||!['pressure','flow'].includes(s.exit.type)||!['over','under'].includes(s.exit.condition))fail('invalidProfile');v.exit={type:s.exit.type,condition:s.exit.condition,value:numeric(s.exit.value)};}
   return v;
- });return profile;
+ });
+ const [invalid]=validateEditorProfile(profile);
+ if(invalid)throw Object.assign(new OnlineProfileError('invalidProfile'),{field:invalid.path});
+ return profile;
 }
 export function onlineExecutionKey(p){try{return profileExecutionKey(normalizeOnlineProfile(p));}catch{return null;}}
 export function publicProfileURL(input){let url;try{url=new URL(input);}catch{fail('invalidURL');}if(url.protocol!=='https:'||url.username||url.password)fail('invalidURL');url.hash='';return url.href;}

@@ -123,7 +123,7 @@ function dialArtwork(id) {
     <circle cx="110" cy="110" r="102" fill="url(#${id}-well)"/>
     <circle cx="110" cy="110" r="96" fill="url(#${id}-face)"/>
     <g mask="url(#${id}-original-rim)">
-      <image href="./assets/ceramic/slices/dial-rim.png?v=0.2.47" x="0" y="0" width="220" height="220"/>
+      <image href="./assets/ceramic/slices/dial-rim.png?v=0.2.48" x="0" y="0" width="220" height="220"/>
     </g>
     <path d="${arc(-135, 135, 87)}" fill="none" stroke="#c3c9c4" stroke-opacity=".15" stroke-width=".6"/>
   </g>

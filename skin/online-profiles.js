@@ -1,15 +1,15 @@
-import {guardDismissClick} from './dismiss-guard.js?v=0.2.47';
-import {brandMarkup} from './brand.js?v=0.2.47';
-import {stageLabel} from './stage-labels.js?v=0.2.47';
-import {profileIntroChart,profileIntroModel} from './profile-intro.js?v=0.2.47';
-import seed from './online-profile-seed.js?v=0.2.47';
-import {normalizeOnlineProfile,onlineExecutionKey,findDownloaded,readOnlineRecord,readOfficialCatalog,readCommunityPage,saveOnlineRecord} from './online-profile-service.js?v=0.2.47';
+import {guardDismissClick} from './dismiss-guard.js?v=0.2.48';
+import {brandMarkup} from './brand.js?v=0.2.48';
+import {stageLabel} from './stage-labels.js?v=0.2.48';
+import {profileIntroChart,profileIntroModel} from './profile-intro.js?v=0.2.48';
+import seed from './online-profile-seed.js?v=0.2.48';
+import {normalizeOnlineProfile,onlineExecutionKey,findDownloaded,readOnlineRecord,readOfficialCatalog,readCommunityPage,saveOnlineRecord} from './online-profile-service.js?v=0.2.48';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function mountOnlineProfiles({getClient,getLanguage,getProfiles,onLibrary,onBrowseLocal,isAllowed,notice,explainError}){
  const host=document.createElement('div');host.id='onlineProfileHost';host.hidden=true;host.setAttribute('role','dialog');host.setAttribute('aria-modal','true');document.body.append(host);
  const root=host.attachShadow({mode:'open'}),$=id=>root.getElementById(id);
  // Keep the loaded stylesheet connected while tabs rebuild their content.
- const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('./online-profiles.css?v=0.2.47',import.meta.url);
+ const stylesheet=document.createElement('link');stylesheet.rel='stylesheet';stylesheet.href=new URL('./online-profiles.css?v=0.2.48',import.meta.url);
  const content=document.createElement('div');root.append(stylesheet,content);
  let language='zh',mode='official',selected=null,official=seed.map(r=>({...r,profile:normalizeOnlineProfile(r.profile)})),community=[];
  let session=0,modalEpoch=0,saveBusy=false,catalogBusy=false,modalAction=null,previousFocus,controller=null,toastTimer,libraryRef=null,activeApi=null,catalogLoaded=false;
@@ -17,7 +17,7 @@ export function mountOnlineProfiles({getClient,getLanguage,getProfiles,onLibrary
  const records=()=>mode==='community'?community:official;
  const key=r=>r.shotId?'community:'+r.shotId:r.url+'#'+onlineExecutionKey(r.profile),text=(zh,en)=>language==='zh'?zh:en;
  const title=r=>r.profile?.title||r.title||'';
- function errorText(e){const messages={invalidProfile:['这份曲线参数不完整或格式不兼容，未保存。','This profile is incomplete or incompatible and was not saved.'],notEspresso:['目前支持浓缩咖啡方案。','Only espresso profiles are supported.'],invalidURL:['请输入公开 JSON 文件或 Visualizer 出杯链接。','Enter a public JSON file or Visualizer shot link.'],sourceFailed:['来源读取失败，请稍后重试。','The source could not be read. Try again later.'],fileTooLarge:['文件过大，请使用独立曲线文件。','This file is too large. Use a single profile file.'],notJSON:['链接不是 JSON 曲线文件，请使用原始文件或 Visualizer 出杯链接。','Use a JSON file or a Visualizer shot link.'],sourceTimeout:['读取超时，请检查网络后重试。','The source timed out. Check your connection.'],sourceUnavailable:['无法读取来源，请检查网络或使用支持直接下载的链接。','Source unavailable. Check your connection or use a direct download link.'],rateLimited:['来源请求较频繁，请稍后再试。','Too many source requests. Please try again later.'],invalidCatalog:['在线目录格式无法读取。','The catalog format is not supported.'],emptyCatalog:['未读到可用曲线，已保留缓存。','No valid profiles were received. Cached profiles are available.'],libraryChanged:['本地方案已变化，请重新选择。','The local profile changed. Select it again.'],libraryFailed:['无法读取本地方案库，请检查连接。','The local library could not be read. Check your connection.'],saveUnconfirmed:['保存结果尚未确认，请重新读取本地方案库。','Saving is unconfirmed. Reload the local library.'],cancelled:['页面状态已变化，请重新打开。','The page state changed. Open the page again.']};return messages[e.code]?.[language==='zh'?0:1]||explainError?.(e)||e.message;}
+ function errorText(e){const messages={invalidProfile:['这份曲线参数不完整或格式不兼容，未保存。','This profile is incomplete or incompatible and was not saved.'],notEspresso:['目前支持浓缩咖啡方案。','Only espresso profiles are supported.'],invalidURL:['请输入公开 JSON 文件或 Visualizer 出杯链接。','Enter a public JSON file or Visualizer shot link.'],sourceFailed:['来源读取失败，请稍后重试。','The source could not be read. Try again later.'],fileTooLarge:['文件过大，请使用独立曲线文件。','This file is too large. Use a single profile file.'],notJSON:['链接不是 JSON 曲线文件，请使用原始文件或 Visualizer 出杯链接。','Use a JSON file or a Visualizer shot link.'],sourceTimeout:['读取超时，请检查网络后重试。','The source timed out. Check your connection.'],sourceUnavailable:['无法读取来源，请检查网络或使用支持直接下载的链接。','Source unavailable. Check your connection or use a direct download link.'],rateLimited:['来源请求较频繁，请稍后再试。','Too many source requests. Please try again later.'],invalidCatalog:['在线目录格式无法读取。','The catalog format is not supported.'],emptyCatalog:['未读到可用曲线，已保留缓存。','No valid profiles were received. Cached profiles are available.'],libraryChanged:['本地方案已变化，请重新选择。','The local profile changed. Select it again.'],libraryFailed:['无法读取本地方案库，请检查连接。','The local library could not be read. Check your connection.'],saveUnconfirmed:['保存结果尚未确认，请重新读取本地方案库。','Saving is unconfirmed. Reload the local library.'],cancelled:['页面状态已变化，请重新打开。','The page state changed. Open the page again.']};const message=messages[e.code]?.[language==='zh'?0:1]||explainError?.(e)||e.message;return e.code==='invalidProfile'&&e.field?message+' ('+e.field+')':message;}
  function current(epoch,api){return !host.hidden&&epoch===session&&getClient()===api&&isAllowed();}
  function syncTheme(){host.setAttribute('data-theme',document.documentElement.dataset.theme||'light');}
  const themeObserver=typeof MutationObserver==='function'?new MutationObserver(syncTheme):null;

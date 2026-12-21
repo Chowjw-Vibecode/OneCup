@@ -28,7 +28,7 @@ for(const [width,height] of [[1007,602],[1340,800]]){
 const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,...(width===1007?{recordVideo:{dir:out,size:{width:1008,height:602}}}:{})});
 const p=await context.newPage();p.on('pageerror',e=>errors.push(e.message));await p.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.continue():r.abort());await p.goto(origin+'/?mock=1');await p.waitForFunction(()=>window.thisCup&&window.ceramicUI);await seed(p,'zh','light');
 await p.evaluate(()=>{
-const s=thisCup.state,origin=Date.parse('2026-11-12T02:00:00Z');s.snapshot.machine.state={state:'idle'};s.snapshot.machine.timestamp=new Date(origin-1000).toISOString();s.scaleSamples=[];s.chartCursorTime=17;
+const s=thisCup.state,origin=Date.parse('2026-11-12T02:00:00Z');s.snapshot.machine.state={state:'idle'};s.snapshot.machine.timestamp=new Date(origin-1000).toISOString();Object.assign(thisCup.client.connection,s.connection,{scaleStreamConnected:true});s.scaleSamples=[];s.chartCursorTime=17;
 window.feedAnimation=(seconds,substate)=>{const timestamp=new Date(origin+seconds*1000).toISOString(),formal=seconds>=12.5,time=Math.max(0,seconds-12.5);thisCup.onSnapshot({machine:{timestamp,state:{state:'espresso',substate},profileFrame:formal?(time<1?0:1):0,pressure:formal?4+time*1.2:1,flow:formal?3:1,groupTemperature:formal?77.2+time*.2:92.7,targetGroupTemperature:92,targetPressure:formal?8:2},scale:{timestamp,weight:formal?time*1.5:0,weightFlow:formal?1.5:0},shotState:{state:formal?'pouring':'preheating',shotId:'animation-shot'}})};
 for(let t=0;t<=12;t+=.5)feedAnimation(t,'preheating');thisCup.render();
 });await p.waitForTimeout(300);assert.equal(await p.evaluate(()=>thisCup.state.trace.length),25);

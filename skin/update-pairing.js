@@ -1,4 +1,4 @@
-import {isUsageEnvironment} from './usage.js?v=0.2.47';
+import {isUsageEnvironment} from './usage.js?v=0.2.48';
 
 const DB = 'onecup.updatePairing.v1';
 const CHALLENGE = /^[A-Za-z0-9_.-]{1,240}$/;
@@ -75,7 +75,8 @@ export async function preparePairedInstall(context,target,{keys=pairingKeys,fetc
   if (!isUsageEnvironment(context)) throw failure('Pairing requires the tablet');
   const pair=await keys(false);
   if (!pair) return null;
-  if (!STABLE.test(target.version)) throw failure('Paired installs require a stable release',400);
+  if (!STABLE.test(target.version) || (target.installedVersion!==undefined && !STABLE.test(target.installedVersion)))
+    throw failure('Paired installs require stable releases',400,{code:'stable_required'});
   const urls = {china:'https://gitee.com/chowjw/OneCup',github:'https://github.com/Chowjw-Vibecode/OneCup'};
   const source=Object.keys(urls).find(k=>target.url===urls[k]+'/releases/download/v'+target.version+'/onecup-'+target.version+'.zip');
   if (!source) throw failure('Unknown release source',400);

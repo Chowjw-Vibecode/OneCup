@@ -1,6 +1,6 @@
 // Decaid 0.9 REST/WS adapter. Commands are never replayed after a timeout.
-import {validWaterHeight} from './water-status.js?v=0.2.47';
-import {createGrinderClient} from './grinder.js?v=0.2.47';
+import {validWaterHeight} from './water-status.js?v=0.2.48';
+import {createGrinderClient} from './grinder.js?v=0.2.48';
 // Shared by the library preview and the actual selection write.
 export function selectedProfileContext(entry,currentContext={}) {
   const profile=entry?.profile||entry||{},context={...currentContext};
@@ -188,23 +188,37 @@ export class DecaidClient {
   }
   history(offset=0,limit=50){return this.get(`/shots?limit=${limit}&offset=${offset}&orderBy=timestamp&order=desc`).then(r=>Array.isArray(r)?r:Array.isArray(r?.items)?r.items:[]);}
   shot(id){return this.get(`/shots/${encodeURIComponent(id)}`);}
-  async tare(){await this.requireIdle();return this.put('/scale/tare');}
+  async tare(check){await this.requireIdle();check?.();return this.put('/scale/tare');}
   async command(action){
     const map={espresso:'espresso',stop:'idle',wake:'idle',sleep:'sleeping',flush:'flush',steam:'steam',hotwater:'hotWater'};
     const target=map[action]; if(!target)throw new ApiError('未知操作',0,null,'apiUnknownAction');
     // Stop always bypasses configuration locks and does not depend on a fresh snapshot.
-    if(action==='stop') return this.put('/machine/state/idle');
+    if(action==='stop') {
+      this.commandEpoch=(this.commandEpoch??0)+1;
+      return this.put('/machine/state/idle');
+    }
+    const epoch=this.commandEpoch;
+    const checkActive=()=>{
+      if(epoch!==this.commandEpoch) throw new ApiError('操作已取消',0,null,'apiUnknownState');
+    };
+    const starting=['espresso','flush','steam','hotwater'].includes(action);
     return this.exclusive(async()=>{
-      if(['espresso','flush','steam','hotwater'].includes(action)) {
+      if(starting) {
         const info=await this.get('/machine/info');
+        checkActive();
         if(info.GHC!==false) throw new ApiError(info.GHC ? '这台机器需按冲煮头实体按键启动' : '尚未确认机器的启动能力',0,null,info.GHC?'apiPhysicalStart':'apiUnknownCapability');
       }
-      await this.requireIdle();
+      const snapshot=await this.requireIdle();
+      checkActive();
+      if(starting && !['idle','schedidle'].includes(snapshot.state.state.toLowerCase()))
+        throw new ApiError('机器尚未就绪',0,null,'apiUnknownState');
       await this.put(`/machine/state/${target}`);
       // A 200 only acknowledges the request, not that the machine started.
       const deadline=Date.now()+5000;
       do {
+        checkActive();
         const current=await this.get('/machine/state');
+        checkActive();
         if(current?.state?.state===target || (action==='wake' && ['heating','preheating','idle'].includes(current?.state?.state))) return current;
         await new Promise(r=>setTimeout(r,250));
       } while(Date.now()<deadline);
@@ -465,6 +479,7 @@ export class DecaidClient {
     return ()=>this.close();
   }
   close(){
+    this.commandEpoch=(this.commandEpoch??0)+1;
     this.closed=true;
     this.connection.deviceStreamConnected=false;this.snapshot.deviceConnectionStatus=null;this.snapshot.deviceError=null;
     this.connection.scaleStreamConnected=false;this.snapshot.scale=null;this.lastScaleAt=0;

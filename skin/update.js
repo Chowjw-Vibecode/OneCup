@@ -1,8 +1,8 @@
-import {mirrorReleasesUrl,trustedMirrorAsset,normalizeMirrorReleases,confirmedMirrorDownloadFailure} from './china-mirror.js?v=0.2.47';
+import {mirrorReleasesUrl,trustedMirrorAsset,normalizeMirrorReleases,confirmedMirrorDownloadFailure} from './china-mirror.js?v=0.2.48';
 // Skin-only updates via Decaid's documented installer. No machine command or data reset.
 // Native installer behavior: decentespresso/decaid lib/src/services/webserver/webui_handler.dart
 // and lib/src/webui_support/webui_storage.dart (installFromUrl / _installFromDirectory).
-import {isUsageEnvironment} from './usage.js?v=0.2.47';
+import {isUsageEnvironment} from './usage.js?v=0.2.48';
 export const UPDATE_STORAGE_KEY='thiscup.autoUpdate.v1';
 export const CHINA_MIRROR_STORAGE_KEY='onecup.chinaMirror.v1';
 export const CHINA_MIRROR_REPOSITORY='chowjw/OneCup';
@@ -37,7 +37,17 @@ export function canAutoInstall(context){
 }
 function decode(raw){
  const v=JSON.parse(raw);if(!v||typeof v.enabled!=='boolean'||!Number.isFinite(v.nextCheck)||v.nextCheck<0||Object.keys(v).sort().join(',')!=='enabled,nextCheck,pending')throw Error('invalid preference');
- if(v.pending!==null){const p=v.pending;if(!p||!['apiOrigin,url,version','apiOrigin,attempt,url,version'].includes(Object.keys(p).sort().join(','))||('attempt' in p&&(typeof p.attempt!=='string'||!/^[A-Za-z0-9_.-]{1,240}$/.test(p.attempt)))||!version(p.version)||![`onecup-${p.version}.zip`,`this-cup-${p.version}.zip`].some(name=>trustedAsset(p.url,'v'+p.version,name,true)))throw Error('invalid pending update');const u=new URL(p.apiOrigin);if(u.origin!==p.apiOrigin||!['localhost','127.0.0.1','[::1]'].includes(u.hostname)||!['http:','https:'].includes(u.protocol))throw Error('invalid pending origin');}
+ if(v.pending!==null){
+  const p=v.pending;
+  const shapes=['apiOrigin,url,version','apiOrigin,attempt,url,version','apiOrigin,url,version,waitAbove','apiOrigin,conflictId,url,version,waitAbove'];
+  if(!p||typeof p!=='object'||!shapes.includes(Object.keys(p).sort().join(','))||
+     ('waitAbove' in p&&!version(p.waitAbove))||
+     ('conflictId' in p&&(typeof p.conflictId!=='string'||!/^[a-f0-9]{32}$/.test(p.conflictId)))||
+     ('attempt' in p&&(typeof p.attempt!=='string'||!/^[A-Za-z0-9_.-]{1,240}$/.test(p.attempt)))||
+     !version(p.version)||![`onecup-${p.version}.zip`,`this-cup-${p.version}.zip`].some(name=>trustedAsset(p.url,'v'+p.version,name,true)))throw Error('invalid pending update');
+  const u=new URL(p.apiOrigin);
+  if(u.origin!==p.apiOrigin||!['localhost','127.0.0.1','[::1]'].includes(u.hostname)||!['http:','https:'].includes(u.protocol))throw Error('invalid pending origin');
+ }
  return v;
 }
 export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,currentVersion,
@@ -49,8 +59,15 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
  let chinaMirror=true,mirrorPreferenceSaved=true,checkSource=null,fallbackUsed=false;
  try{if(storage===undefined)storage=globalThis.localStorage;}catch{storageBlocked=true;preferenceSaved=false;}
  const context=()=>{try{return getContext()??{}}catch{return {}}};
- function emit(phase,detail={}){state={phase,version:installedVersion??saved.pending?.version??null,source:checkSource,fallback:fallbackUsed,...detail};try{onStatus({...state,enabled:saved.enabled,preferenceSaved,chinaMirror,mirrorPreferenceSaved});}catch{}}
- function read(){if(storageBlocked)return false;try{const raw=storage.getItem(UPDATE_STORAGE_KEY);if(raw!==null)saved=decode(raw);return true;}catch{storageBlocked=true;preferenceSaved=false;return false;}}
+ function emit(phase,detail={}){
+  state={phase,version:installedVersion??saved.pending?.version??null,source:checkSource,fallback:fallbackUsed,...detail};
+  // A legacy 409 identifies only the rejected request, not the job in progress.
+  state.legacyConflict=phase==='awaiting_confirmation'&&Boolean(saved.pending?.waitAbove);
+  state.blocked=phase==='installing'||phase==='awaiting_confirmation'||(phase==='storage_error'&&Boolean(saved.pending));
+  if(saved.pending?.waitAbove)state.version=null;
+  try{onStatus({...state,enabled:saved.enabled,preferenceSaved,chinaMirror,mirrorPreferenceSaved});}catch{}
+ }
+ function read(){if(storageBlocked)return false;try{const raw=storage.getItem(UPDATE_STORAGE_KEY);if(raw!==null)saved=decode(raw);else{saved.enabled=false;saved.nextCheck=0;saved.pending=null;availableTarget=null;}return true;}catch{storageBlocked=true;preferenceSaved=false;return false;}}
  function persist(){if(storageBlocked){preferenceSaved=false;return false;}try{const raw=JSON.stringify(saved);storage.setItem(UPDATE_STORAGE_KEY,raw);if(storage.getItem(UPDATE_STORAGE_KEY)!==raw)throw Error('readback failed');preferenceSaved=true;return true;}catch{storageBlocked=true;preferenceSaved=false;return false;}}
  function readMirror(){try{const raw=storage.getItem(CHINA_MIRROR_STORAGE_KEY);if(raw!==null&&raw!=='true'&&raw!=='false')throw Error('invalid mirror preference');chinaMirror=raw!=='false';mirrorPreferenceSaved=true;return true;}catch{mirrorPreferenceSaved=false;return false;}}
  function setChinaMirrorEnabled(value){
@@ -68,13 +85,17 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
    try{const response=await fetchImpl(mirrorReleasesUrl(CHINA_MIRROR_REPOSITORY),init());if(!response.ok)throw Error('mirror unavailable');return selectSkinUpdate(normalizeMirrorReleases(await response.json(),CHINA_MIRROR_REPOSITORY),currentVersion);}catch{fallbackUsed=true;}
   }
   checkSource='github';emit('checking');
-  const response=await fetchImpl(RELEASES_URL,init());if(!response.ok)throw Error('release check failed');return selectSkinUpdate(await response.json(),currentVersion);
+  const response=await fetchImpl(RELEASES_URL,init());if(!response.ok)throw Error('release check failed');
+  const releases=await response.json();
+  if(!Array.isArray(releases))throw Error('invalid releases');
+  return selectSkinUpdate(releases,currentVersion);
  }
  function cancel(){if(timer!==null)clearTimer(timer);timer=null;}
  function schedule(delay){cancel();if(active&&!disposed&&(saved.enabled||saved.pending))timer=setTimer(()=>{timer=null;void tick();},Math.max(0,delay));}
  // Two pages may submit the same version. Only the exact reservation owns its result.
  function samePending(pending,target){
-  return pending && target && pending.attempt===target.attempt && pending.version===target.version &&
+  return pending && target && pending.attempt===target.attempt && pending.waitAbove===target.waitAbove &&
+    pending.conflictId===target.conflictId && pending.version===target.version &&
     pending.url===target.url && pending.apiOrigin===target.apiOrigin;
  }
  function ownsPending(owner,target){
@@ -106,9 +127,28 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
   schedule(RECHECK);
  }
  // Immediate and recovered receipts must pass the same download-only proof.
- function isMirrorFailure(target,error){
-  return trustedMirrorAsset(target.url,'v'+target.version,`onecup-${target.version}.zip`,CHINA_MIRROR_REPOSITORY) &&
-    confirmedMirrorDownloadFailure(error,context().nativeCommit);
+ async function rejected(owner,target,error){
+  const download=confirmedMirrorDownloadFailure(error,context().nativeCommit);
+  if(download && trustedMirrorAsset(target.url,'v'+target.version,`onecup-${target.version}.zip`,CHINA_MIRROR_REPOSITORY)){
+   await fallbackMirror(owner,target);
+   return true;
+  }
+  if(!download && ![401,403,404,405].includes(error?.status))return false;
+  saved.pending=null;availableTarget=null;saved.nextCheck=now()+CHECK_INTERVAL;
+  if(!persist()){emit('storage_error');return true;}
+  const phase=download?'error':target.attempt||prepareInstall?'pairing_required':'unsupported';
+  emit(saved.enabled?phase:'disabled',{version:target.version});schedule(CHECK_INTERVAL);
+  return true;
+ }
+ // A signed request was rejected because the helper is working on a different job.
+ function activeReservation(target,details){
+  const v=version(details?.version);
+  if(details?.code!=='pending'||!v||v.channel||v.value!==details.version||
+     typeof details.attempt!=='string'||!/^[A-Za-z0-9_.-]{1,240}$/.test(details.attempt)||
+     !['china','github'].includes(details.source))return null;
+  const repo=details.source==='china'?'gitee.com/'+CHINA_MIRROR_REPOSITORY:'github.com/Chowjw-Vibecode/OneCup';
+  return {version:v.value,attempt:details.attempt,apiOrigin:target.apiOrigin,
+   url:`https://${repo}/releases/download/v${v.value}/onecup-${v.value}.zip`};
  }
  async function fallbackMirror(owner,target){
   saved.pending=null;availableTarget=null;if(!persist()){emit('storage_error');return;}
@@ -135,19 +175,39 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
    const skin=await owner.get('/webui/skins/this-cup');
    installed=skin?.id==='this-cup'?version(skin.version):null;
    if(!ownsPending(owner,target))return;
-   if(installed && compare(installed,version(target.version))>=0){finishInstalled({version:installed.value},target);return;}
+   if(installed && (target.waitAbove ? compare(installed,version(target.waitAbove))>0 : compare(installed,version(target.version))>=0)){finishInstalled({version:installed.value},target);return;}
   }catch{ /* Keep verifying when the native version is temporarily unavailable. */ }
   if(target.attempt && readReceipt){
    try{
     const receipt=await readReceipt(context(),target.attempt);
     if(!ownsPending(owner,target))return;
-    if(receipt?.state==='finished' && isMirrorFailure(target,{status:receipt.status,details:{error:receipt.error}}))
-     return fallbackMirror(owner,target);
+    if(receipt?.state==='finished' && await rejected(owner,target,{status:receipt.status,details:{error:receipt.error}}))return;
     // Older helpers also used not_newer when their version read failed.
     if(receipt?.state==='version_unavailable' || (receipt?.state==='not_newer' && installed))return retryVersionRead();
    }catch{ /* A missing receipt cannot rule out a native installation. */ }
   }
   emit('awaiting_confirmation');schedule(60_000);
+ }
+ // Only the explicit legacy "busy" refusal permits manual recovery. The user
+ // has checked Decaid and opted out. A timeout or a missing receipt never does.
+ async function confirmLegacyIdle(){
+  const target=saved.pending,owner=getClient();
+  if(!active||disposed||working||!state.legacyConflict||!target?.waitAbove||saved.enabled||!owner?.get)return false;
+  const valid=()=>active&&!disposed&&isUsageEnvironment(context())&&ownsPending(owner,target)&&!saved.enabled;
+  if(!valid())return false;
+  working=true;
+  try{
+   const skin=await owner.get('/webui/skins/this-cup');
+   const installed=skin?.id==='this-cup'?version(skin.version):null;
+   if(!installed||!valid())return false;
+   const difference=compare(installed,version(target.waitAbove));
+   if(difference<0)return false;
+   if(difference>0){finishInstalled({version:installed.value},target);return state.phase==='reload_pending';}
+   saved.pending=null;
+   if(!persist()){saved.pending=target;emit('storage_error');return false;}
+   availableTarget=null;cancel();emit('disabled');return true;
+  }catch{return false;}
+  finally{working=false;if(saved.pending&&preferenceSaved)schedule(60_000);}
  }
  async function install(owner,target){
   // Recheck the live machine state immediately before submitting the installer.
@@ -156,8 +216,11 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
   if(!installed)throw Error('installed skin version is unknown');
   let submitPaired = null;
   if (prepareInstall && compare(installed,version(target.version))<0) {
-    try { submitPaired = await prepareInstall(context(),target); }
+    try { submitPaired = await prepareInstall(context(),{...target,installedVersion:skin.version}); }
     catch(error) {
+      if(error?.details?.code==='stable_required'){
+        availableTarget=null;emit('stable_required');schedule(CHECK_INTERVAL);return;
+      }
       if ([401,403,404,405].includes(error?.status)) {
         availableTarget=null;emit('pairing_required',{version:target.version});schedule(CHECK_INTERVAL);return;
       }
@@ -176,7 +239,7 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
   const reservation={...target,apiOrigin:origin(context())};
   if(submitPaired?.attempt)reservation.attempt=submitPaired.attempt;
   saved.pending=reservation;
-  if(!persist()){emit('storage_error');return;}
+  if(!persist()){saved.pending=null;emit('storage_error');return;}
   emit('installing');
   try{
    if(submitPaired){
@@ -187,16 +250,25 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
    else await owner.post('/webui/skins/install/url',{url:target.url});
   }catch(error){
    if(!ownsPending(owner,reservation))return;
-   if(isMirrorFailure(reservation,error))return fallbackMirror(owner,reservation);
+   if(submitPaired && error?.status===409){
+    // 1.0.2 reports no job id. B was rejected, so only observe a version
+    // advance from the preflight read. Never query B or replay a POST.
+    const legacy=error.details?.code==='pending' && Object.keys(error.details).length===1;
+    // The old helper can reuse a challenge after refusal. A delayed manual
+    // confirmation must only clear the specific local conflict it displayed.
+    const existing=legacy ? {...target,apiOrigin:reservation.apiOrigin,waitAbove:installed.value,
+      conflictId:Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')}
+                          : activeReservation(reservation,error.details);
+    if(existing){
+     saved.pending=existing;availableTarget=null;
+     if(!persist()){emit('storage_error');return;}
+     return verify(owner,existing);
+    }
+   }
    // A 60-second pairing challenge expired before the helper accepted the POST.
    // No installation started; release the reservation and retry shortly.
    if(prepareInstall && error?.status===403 && error?.details?.code==='expired')return retryVersionRead();
-   // These responses reject the route before an installer can run. Other failures remain uncertain.
-   if([401,403,404,405].includes(error?.status)){
-    saved.pending=null;availableTarget=null;
-    if(!persist()){emit('storage_error');return;}
-    emit(prepareInstall?'pairing_required':'unsupported',{version:target.version});schedule(CHECK_INTERVAL);return;
-   }
+   if(await rejected(owner,reservation,error))return;
    // A submitted POST may still finish natively. Read back; never replay it.
   }
   await verify(owner,reservation);
@@ -215,9 +287,14 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
    if(!manual&&now()<readyAt){schedule(readyAt-now());return;}
    if(!manual&&(!canAutoInstall(context())||!owner?.get||!owner?.post)){emit(availableTarget?'available':'waiting',availableTarget?{version:availableTarget.version}:{});schedule(RECHECK);return;}
    if(!manual&&availableTarget){const target=availableTarget;if(typeof owner.exclusive==='function')await owner.exclusive(()=>install(owner,target));else await install(owner,target);return;}
-   if(!manual&&now()<saved.nextCheck){if(state.phase!=='error')emit('current');schedule(saved.nextCheck-now());return;}
+   if(!manual&&now()<saved.nextCheck){
+    // nextCheck throttles attempts, including failures. It proves no result.
+    if(!['error','current','pairing_required','unsupported','stable_required'].includes(state.phase))emit('scheduled');
+    schedule(saved.nextCheck-now());return;
+   }
    saved.nextCheck=now()+CHECK_INTERVAL;if(!persist()){emit('storage_error');return;}
    const requestedMirror=chinaMirror;
+   availableTarget=null;
    const target=await lookup();
    if(!active||disposed)return;
    if(!read()||!preferenceSaved||!readMirror()){emit('storage_error');return;}
@@ -241,5 +318,6 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
  const pageShow=event=>{if(event.persisted)start();};
  read();readMirror();events?.addEventListener('pagehide',stop);events?.addEventListener('pageshow',pageShow);
  return{get enabled(){return saved.enabled;},get preferenceSaved(){return preferenceSaved;},get status(){return {...state,enabled:saved.enabled,preferenceSaved,chinaMirror,mirrorPreferenceSaved};},get chinaMirrorEnabled(){return chinaMirror;},get mirrorPreferenceSaved(){return mirrorPreferenceSaved;},start,stop,refresh,setEnabled,setChinaMirrorEnabled,checkNow:()=>tick(true),
+  confirmLegacyIdle,
   dispose(){stop();disposed=true;events?.removeEventListener('pagehide',stop);events?.removeEventListener('pageshow',pageShow);}};
 }
