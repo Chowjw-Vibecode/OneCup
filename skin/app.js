@@ -1,22 +1,22 @@
-import {registerWaterStatus,updateWaterStatus} from "./water-status.js?v=0.2.48";
-import {mountProfileLibrary,libraryHistoryIdentity} from "./profile-library.js?v=0.2.48";
-import {isPreparation,isProfileSample,shotMeasurements,collapseProgress} from "./brew-timeline.js?v=0.2.48";
-import {stageLabel} from "./stage-labels.js?v=0.2.48";
-import {pendingInventoryIds,pendingInventoryCursor,rememberInventoryAttempt,rememberInventoryShot,forgetInventoryShot} from "./inventory-pending.js?v=0.2.48";
-import {consumeSavedShot} from "./shot-inventory.js?v=0.2.48";
-import {telemetryPath} from "./chart-path.js?v=0.2.48";
-import {setGroupHeadHint} from "./ghc-icons.js?v=0.2.48";
-import {mountProfileIntro} from "./profile-intro.js?v=0.2.48";
-import {mountOnlineProfiles} from "./online-profiles.js?v=0.2.48";
-import {mountCeramic} from "./ceramic-ui.js?v=0.2.48";
-import {paintGauge,gaugeSpec} from "./instruments.js?v=0.2.48";
-import { DecaidClient, selectedProfileContext, profileExecutionKey, resolveProfileIdentity, rebaseWorkflowDraft } from "./client.js?v=0.2.48";
-import { createDisplayManager, DEFAULT_DISPLAY_PREFERENCES } from "./display.js?v=0.2.48";
-import {copyPairingPublicKey,preparePairedInstall,readPairedReceipt} from "./update-pairing.js?v=0.2.48";
-import { createSkinUpdater } from "./update.js?v=0.2.48";
-import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.48';
-import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.48";
-import { observeScrollFade, updateScrollFade } from "./scroll-fade.js?v=0.2.48";
+import {registerWaterStatus,updateWaterStatus} from "./water-status.js?v=0.2.49";
+import {mountProfileLibrary,libraryHistoryIdentity} from "./profile-library.js?v=0.2.49";
+import {isPreparation,isProfileSample,shotMeasurements,collapseProgress} from "./brew-timeline.js?v=0.2.49";
+import {stageLabel} from "./stage-labels.js?v=0.2.49";
+import {pendingInventoryIds,pendingInventoryCursor,rememberInventoryAttempt,rememberInventoryShot,forgetInventoryShot} from "./inventory-pending.js?v=0.2.49";
+import {consumeSavedShot} from "./shot-inventory.js?v=0.2.49";
+import {telemetryPath} from "./chart-path.js?v=0.2.49";
+import {setGroupHeadHint} from "./ghc-icons.js?v=0.2.49";
+import {mountProfileIntro} from "./profile-intro.js?v=0.2.49";
+import {mountOnlineProfiles} from "./online-profiles.js?v=0.2.49";
+import {mountCeramic} from "./ceramic-ui.js?v=0.2.49";
+import {paintGauge,gaugeSpec} from "./instruments.js?v=0.2.49";
+import { DecaidClient, selectedProfileContext, profileExecutionKey, resolveProfileIdentity, rebaseWorkflowDraft } from "./client.js?v=0.2.49";
+import { createDisplayManager, DEFAULT_DISPLAY_PREFERENCES } from "./display.js?v=0.2.49";
+import {copyPairingPublicKey,preparePairedInstall,readPairedReceipt} from "./update-pairing.js?v=0.2.49";
+import { createSkinUpdater } from "./update.js?v=0.2.49";
+import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.49';
+import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.49";
+import { observeScrollFade, updateScrollFade } from "./scroll-fade.js?v=0.2.49";
 
 const $ = (id) => document.getElementById(id);
 const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
@@ -69,7 +69,7 @@ let cupPersistenceWarningAt=0;
 let skinUpdater;
 registerWaterStatus();
 
-const SKIN_VERSION = "0.2.48";
+const SKIN_VERSION = "0.2.49";
 const s = {
   language: store.get("language", "zh"),
   theme: store.get("theme", "light"),
@@ -1303,7 +1303,7 @@ function onSnapshot(snapshot) {
       }
     }
     const observedShotId=s.snapshot.shotState?.state!=='finished'?s.snapshot.shotState?.shotId:null;
-    if(espresso&&(previousState!=='espresso'||observedShotId&&observedShotId!==runTelemetryShotId)){
+    if(espresso&&usageReporter.enabled&&(previousState!=='espresso'||observedShotId&&observedShotId!==runTelemetryShotId)){
       runTelemetryShotId=observedShotId??null;
       runTelemetryMetadata=clone(cupEnvironmentMetadata());
       const frozenMetadata=runTelemetryMetadata,sourceClient=client;
@@ -3141,14 +3141,12 @@ usageReporter = createUsageReporter({currentVersion:SKIN_VERSION,getContext:() =
   settings:s.settings, connection:s.connection, machineState:machineState(),
   busy:s.busy || Boolean(s.awaiting) || running(),
 })});
-// Reporting is enabled on startup; retain the existing ID and retry schedule.
-usageReporter.setEnabled(true);
 usageReporter.start();
 function cupEnvironmentMetadata(){
   let iana=null;try{iana=Intl.DateTimeFormat().resolvedOptions().timeZone??null}catch{}
   return {machineInfo:s.machineInfo,info:s.info,host:window.__DECENT_HOST__,onecupVersion:SKIN_VERSION,timezone:{iana,utc_offset_minutes:-new Date().getTimezoneOffset()}};
 }
-cupReporter=createCupReporter({getClient:()=>client,getInstallationId:()=>usageReporter.getInstallationId(),getContext:()=>({
+cupReporter=createCupReporter({isEnabled:()=>usageReporter.enabled,getClient:()=>client,getInstallationId:()=>usageReporter.getInstallationId(),getContext:()=>({
   pageUrl:location.href,apiUrl:s.baseUrl,host:window.__DECENT_HOST__,settings:s.settings,connection:s.connection,machineState:machineState(),busy:s.busy||Boolean(s.awaiting)||running()
 }),getMetadata:cupEnvironmentMetadata,onError:(_error,detail)=>{if((detail.persisted===false||detail.permanent===true)&&Date.now()-cupPersistenceWarningAt>60000){cupPersistenceWarningAt=Date.now();toast(detail.permanent?(s.language==='zh'?'本杯统计尚未送达，数据已保留待处理':'Cup upload needs attention; the saved data is retained.'):(s.language==='zh'?'本杯待上报数据未确认保存，请保留此页':'Pending cup data could not be verified. Keep this page open.'),true);}}});
 cupReporter.start();

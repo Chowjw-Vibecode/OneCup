@@ -1,5 +1,5 @@
-import {isUsageEnvironment} from './usage.js?v=0.2.48';
-export const CUP_ENDPOINT='https://home.zhouchenxing.com/usage-stats/api/v1/cup-events';
+import {isUsageEnvironment} from './usage.js?v=0.2.49';
+export const CUP_ENDPOINT='https://stats.zhouchenxing.com/usage-stats/api/v1/cup-events';
 const ROOT='/store/onecup-cup-outbox',RECEIPTS='/store/onecup-cup-receipts';
 const RECOVERY='/store/onecup-cup-recovery';
 const RETRY=15*60*1000;
@@ -80,13 +80,13 @@ export function cupPayload(shot,{feedback=null,bean=null,info=null,machineInfo=n
  }));
 }
 async function optional(client,path){try{return await client.get(path)}catch(e){if(e.status===404)return null;throw e}}
-export function createCupReporter({getContext,getClient,getInstallationId,getMetadata=()=>({}),fetchImpl=globalThis.fetch?.bind(globalThis),cryptoImpl=globalThis.crypto,now=()=>Date.now(),setTimer=setTimeout,clearTimer=clearTimeout,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),events=globalThis.window,pendingStorage,onError=()=>{}}){
+export function createCupReporter({isEnabled=()=>true,getContext,getClient,getInstallationId,getMetadata=()=>({}),fetchImpl=globalThis.fetch?.bind(globalThis),cryptoImpl=globalThis.crypto,now=()=>Date.now(),setTimer=setTimeout,clearTimer=clearTimeout,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),events=globalThis.window,pendingStorage,onError=()=>{}}){
  let timer=null,active=false,busy=false,disposed=false;
  const volatileStores=new Map(),identities=new Map(),writing=new Set();
  let recoveryIssue=null,recoveryScanAt=0,recoverySource=null,deliveryIssue=null;
  const memory=(key=pendingKey())=>{if(!volatileStores.has(key))volatileStores.set(key,new Map());return volatileStores.get(key)};
  const context=()=>{try{return getContext()}catch{return {}}};
- const allowed=()=>{const c=context();return isUsageEnvironment(c)&&Array.isArray(c.settings?.simulatedDevices)&&c.settings.simulatedDevices.length===0};
+ const allowed=()=>{const c=context();return isEnabled()&&isUsageEnvironment(c)&&Array.isArray(c.settings?.simulatedDevices)&&c.settings.simulatedDevices.length===0};
  const idle=()=>{const c=context();return allowed()&&c.connection?.connected===true&&c.connection.machineConnected===true&&c.connection.stale===false&&!c.busy&&['idle','schedidle','sleeping','needswater'].includes(c.machineState)};
  function schedule(delay=30000){if(timer!==null)clearTimer(timer);timer=null;if(active&&!disposed)timer=setTimer(()=>{timer=null;void flush()},delay)}
  async function queueEvent(shot,{type='shot_completed',feedback=null,bean=null,metadata=null,revision=null,occurred_at=null,installId=null,client=getClient()}={}){

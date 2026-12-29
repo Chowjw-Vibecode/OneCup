@@ -8,7 +8,7 @@ const shot={id:'cup-1',timestamp:'2026-11-12T01:02:03Z',stopReason:'targetWeight
 function fixture(options={}){
  const values=options.values??new Map(),pending=options.pending??new Map(),calls=[],errors=[];let time=1000000,context={pageUrl:'http://localhost:25123/',apiUrl:'http://localhost:8080',host:{app:'decent.app',platform:'android'},settings:{simulatedDevices:[]},connection:{connected:true,machineConnected:true,stale:false},machineState:'idle',busy:false};
  const client={async get(p){if(p.endsWith('?full=1')){const prefix=p.slice(0,-7)+'/';return Object.fromEntries([...values].filter(([k])=>k.startsWith(prefix)).map(([k,v])=>[k.slice(prefix.length),copy(v)]))}return copy(values.get(p)??null)},async post(p,v){if(options.failStore?.(p))throw Error('store unavailable');values.set(p,copy(v))},async delete(p){values.delete(p)},async shot(id){return {...copy(shot),id}}};
- const reporter=createCupReporter({getContext:()=>context,getClient:()=>client,getInstallationId:()=>options.identity===false?null:'a'.repeat(32),getMetadata:()=>({machineInfo:{serialNumber:'test-123',model:'DE1Pro',version:'1358'},info:{fullVersion:'0.9.1+3000',localIp:'192.0.2.22'},host:{platform:'android'},onecupVersion:'0.2.40'}),cryptoImpl:webcrypto,fetchImpl:async(u,init)=>{calls.push({u,init,event:JSON.parse(init.body)});if(options.fetch)return options.fetch(u,init);return {ok:true,json:async()=>({accepted:true,event_id:JSON.parse(init.body).event_id})}},now:()=>time,setTimer:()=>1,clearTimer:()=>{},events:null,wait:async()=>{},pendingStorage:{getItem:k=>pending.get(k)??null,setItem:(k,v)=>pending.set(k,v)},onError:(e,d)=>errors.push({e,d})});
+ const reporter=createCupReporter({isEnabled:options.isEnabled,getContext:()=>context,getClient:()=>client,getInstallationId:()=>options.identity===false?null:'a'.repeat(32),getMetadata:()=>({machineInfo:{serialNumber:'test-123',model:'DE1Pro',version:'1358'},info:{fullVersion:'0.9.1+3000',localIp:'192.0.2.22'},host:{platform:'android'},onecupVersion:'0.2.40'}),cryptoImpl:webcrypto,fetchImpl:async(u,init)=>{calls.push({u,init,event:JSON.parse(init.body)});if(options.fetch)return options.fetch(u,init);return {ok:true,json:async()=>({accepted:true,event_id:JSON.parse(init.body).event_id})}},now:()=>time,setTimer:()=>1,clearTimer:()=>{},events:options.events??null,wait:async()=>{},pendingStorage:{getItem:k=>pending.get(k)??null,setItem:(k,v)=>pending.set(k,v)},onError:(e,d)=>errors.push({e,d})});
  return {reporter,client,values,pending,calls,errors,get context(){return context},set context(v){context=v},advance:n=>time+=n};
 }
 const queued=f=>[...f.values].filter(([k])=>k.startsWith('/store/onecup-cup-outbox/'));
@@ -278,4 +278,31 @@ test('permanent 404 only releases update after native backup and survives lost W
  const g=fixture({values:f.values});g.reporter.start();await g.reporter.flush({force:true});
  assert.equal(g.calls.length,1);assert.equal(g.calls[0].event.shot_id,shot.id);
  assert(![...g.values.keys()].some(k=>k.includes('recovery')));g.reporter.dispose();
+});
+
+test('opt-out blocks recording, scheduled and online delivery; upgraded outbox resumes at the new host',async()=>{
+ const old=fixture();
+ await old.reporter.enqueue(shot);
+ const [[path,row]]=queued(old);
+ old.reporter.dispose();
+ let enabled=false;
+ const events=new EventTarget();
+ const f=fixture({values:old.values,pending:old.pending,isEnabled:()=>enabled,events});
+ const before=copy([f.values,f.pending]);
+ f.reporter.start();
+ assert.equal(f.reporter.remember('private'),false);
+ assert.equal(await f.reporter.enqueue({...shot,id:'private'}),false);
+ assert.equal(await f.reporter.enqueue(shot,{type:'assessment_saved',feedback:{note:'private'}}),false);
+ await f.reporter.flush();
+ events.dispatchEvent(new Event('online'));
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual([f.values,f.pending],before);
+ assert.equal(f.calls.length,0);
+ enabled=true;
+ await f.reporter.flush();
+ assert.equal(f.calls.length,1);
+ assert.equal(f.calls[0].u,'https://stats.zhouchenxing.com/usage-stats/api/v1/cup-events');
+ assert.equal(f.calls[0].event.event_id,row.event.event_id);
+ assert.equal(f.values.has(path),false);
+ f.reporter.dispose();
 });

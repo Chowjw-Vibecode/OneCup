@@ -1,12 +1,12 @@
-import {beanSnapshot} from './cup-telemetry.js?v=0.2.48';
-import {openFlavorWheel} from './flavor-wheel.js?v=0.2.48';
-import {mountSteamPitcher} from './steam-pitcher.js?v=0.2.48';
-import {stageLabel} from './stage-labels.js?v=0.2.48';
-import {guardDismissClick} from './dismiss-guard.js?v=0.2.48';
-import {mountBeans} from './beans.js?v=0.2.48';
-import {paintGauge} from './instruments.js?v=0.2.48';
-import {setGroupHeadHint} from './ghc-icons.js?v=0.2.48';
-import {mountProfileEditor} from './profile-editor.js?v=0.2.48';
+import {beanSnapshot} from './cup-telemetry.js?v=0.2.49';
+import {openFlavorWheel} from './flavor-wheel.js?v=0.2.49';
+import {mountSteamPitcher} from './steam-pitcher.js?v=0.2.49';
+import {stageLabel} from './stage-labels.js?v=0.2.49';
+import {guardDismissClick} from './dismiss-guard.js?v=0.2.49';
+import {mountBeans} from './beans.js?v=0.2.49';
+import {paintGauge} from './instruments.js?v=0.2.49';
+import {setGroupHeadHint} from './ghc-icons.js?v=0.2.49';
+import {mountProfileEditor} from './profile-editor.js?v=0.2.49';
 export function mountCeramic(api){
  const $=id=>document.getElementById(id),s=api.state;
  const pitcherPrompt=mountSteamPitcher(api);

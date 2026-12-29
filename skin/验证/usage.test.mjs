@@ -1,7 +1,7 @@
 // Development checks with fake time, storage and transport. No network calls.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createUsageReporter, createUsageCookieStorage, isUsageEnvironment, USAGE_ENDPOINT, USAGE_STORAGE_KEY, USAGE_COOKIE_NAME} from '../usage.js';
+import {createUsageReporter, createUsageCookieStorage, isUsageEnvironment, USAGE_STORAGE_KEY, USAGE_COOKIE_NAME} from '../usage.js';
 
 const DAY = 86_400_000, WEEK = 7 * DAY, RETRY = 15 * 60_000;
 const flush = async () => { for (let i=0;i<20;i++) await Promise.resolve(); };
@@ -89,7 +89,7 @@ test('first check-in waits 60 seconds, persists a cryptographic ID, sends only t
   await f.time.advance(59_999);assert.equal(f.calls.length,0);assert.equal(f.values.size,0);
   await f.time.advance(1);assert.equal(f.calls.length,1);
   const {url,init}=f.calls[0],body=JSON.parse(init.body);
-  assert.equal(url,USAGE_ENDPOINT);assert.equal(init.method,'POST');
+  assert.equal(url,'https://stats.zhouchenxing.com/usage-stats/api/v1/check-in');assert.equal(init.method,'POST');
   assert.deepEqual(Object.keys(body).sort(),['install_id','product']);
   assert.match(body.install_id,/^[0-9a-f]{32}$/);assert.equal(body.product,'this_cup');
   assert.equal(init.credentials,'omit');assert.equal(init.referrerPolicy,'no-referrer');assert.equal(init.redirect,'error');
@@ -382,4 +382,15 @@ test('upgrading a prior one-day failure shortens the reservation once without re
 test('cup events obtain the existing persistent installation identity without a second identity',async()=>{
  const f=fixture({version:'0.2.39'});const id=f.reporter.getInstallationId();assert.match(id,/^[a-f0-9]{32}$/);assert.equal(f.generated,1);assert.equal(f.reporter.getInstallationId(),id);assert.equal(f.generated,1);
  f.reporter.start();await f.time.advance(60_000);assert.equal(JSON.parse(f.calls[0].init.body).install_id,id);assert.equal(f.generated,1);f.reporter.dispose();
+});
+
+test('startup preserves a stored opt-out without creating an ID or checking in',async()=>{
+ const saved={enabled:false,install_id:null,next_at:0};
+ const f=fixture({values:new Map([[USAGE_STORAGE_KEY,JSON.stringify(saved)]])});
+ f.reporter.start();f.reporter.refresh();await f.time.advance(WEEK);
+ assert.equal(f.reporter.enabled,false);
+ assert.equal(f.reporter.getInstallationId(),null);
+ assert.equal(f.generated,0);assert.equal(f.calls.length,0);
+ assert.deepEqual(f.stored(),saved);
+ f.reporter.dispose();
 });

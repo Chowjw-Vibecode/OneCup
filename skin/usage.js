@@ -1,5 +1,5 @@
 // Anonymous country/region check-in. This module never uses DecaidClient.
-export const USAGE_ENDPOINT = 'https://home.zhouchenxing.com/usage-stats/api/v1/check-in';
+export const USAGE_ENDPOINT = 'https://stats.zhouchenxing.com/usage-stats/api/v1/check-in';
 export const USAGE_STORAGE_KEY = 'thiscup.usage.v1';
 export const USAGE_COOKIE_NAME = 'thiscup_usage_v1';
 const DAY = 24 * 60 * 60 * 1000;

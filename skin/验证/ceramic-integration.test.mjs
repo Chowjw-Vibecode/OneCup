@@ -70,7 +70,7 @@ function fixture({language='en',mode='ready',canStart=false}={}){
 }
 
 function machineDispatch(f){
- const context=vm.createContext({runTelemetryMetadata:null,runTelemetryBean:null,telemetryFinishedMarker:null,runTelemetryShotId:null,cupEnvironmentMetadata:()=>({machineInfo:copy(f.s.machineInfo)}),machineIdentity:async info=>({machine_id:info?.serialNumber??null,identity_status:info?.serialNumber?'known':'unknown'}),beanSnapshot,cupReporter:null,s:f.s,$:f.get,isPreparation,isProfileSample,document:f.document,window:{ceramicUI:f.ui},client:f.client,clone:copy,
+ const context=vm.createContext({usageReporter:{enabled:true},runTelemetryIdentity:null,runTelemetryMetadata:null,runTelemetryBean:null,telemetryFinishedMarker:null,runTelemetryShotId:null,cupEnvironmentMetadata:()=>({machineInfo:copy(f.s.machineInfo)}),machineIdentity:async info=>({machine_id:info?.serialNumber??null,identity_status:info?.serialNumber?'known':'unknown'}),beanSnapshot,cupReporter:null,s:f.s,$:f.get,isPreparation,isProfileSample,document:f.document,window:{ceramicUI:f.ui},client:f.client,clone:copy,
   num:value=>Number.isFinite(value)?value:null,machineState:f.api.machineState,render:f.api.render,scheduleRender:f.api.render,persistRunDraft(){},requestAnimationFrame(){},setTimeout(){},
   displayManager:{machineChanged(){}},commandConfirmed(){},sampleOf:()=>({time:0,weight:0}),loadFinishedShot(){},refreshHistory(){}});
  const start=appSource.indexOf('const activeStates = '),end=appSource.indexOf('const running = ',start);assert(start>=0&&end>start);
@@ -512,6 +512,15 @@ test('automatic skin installation context preserves drafts, dialogs, grinder wor
  f.context.window.ceramicUI.canAutoUpdate=()=>false;assert.equal(f.context.skinUpdateContext().canInstall,false);f.context.window.ceramicUI.canAutoUpdate=()=>true;
  f.context.client.grinder={cachedState:{available:true,connected:true,state:'grinding',busy:true}};assert.equal(f.context.skinUpdateContext().canInstall,false);f.context.client.grinder.cachedState={available:false};
  f.context.document.querySelectorAll=()=>[{getClientRects:()=>[{}]}];f.context.getComputedStyle=()=>({visibility:'visible'});assert.equal(f.context.skinUpdateContext().canInstall,false);
+});
+
+test('opted-out shots skip telemetry metadata and identity capture',async()=>{
+ const f=fixture(),dispatch=machineDispatch(f);
+ dispatch.context.usageReporter.enabled=false;
+ dispatch.snapshot({machine:{state:{state:'espresso'},timestamp:'2026-10-31T06:00:00.000Z'},shotState:{state:'pouring',shotId:'private-cup'},scale:{weight:0}});
+ await flush();
+ assert.equal(dispatch.context.runTelemetryMetadata,null);
+ assert.equal(dispatch.context.runTelemetryIdentity,null);
 });
 
 test('a new shot ID refreezes telemetry machine and beans even when the idle frame was missed',async()=>{

@@ -54,7 +54,7 @@ const origin = process.env.ONECUP_TEST_ORIGIN || 'http://localhost:18999';
           await page.locator('#settingsButton').click();
           await page.evaluate(() => document.fonts.ready);
           const reporting = await page.evaluate(() => ({enabled:settingsTest.reporter.enabled,saved:JSON.parse(settingsTest.saved),requests:settingsTest.requests}));
-          assert.deepEqual(reporting,{enabled:true,saved:{enabled:true,install_id:'a'.repeat(32),next_at:99000000,attempt_version:version,retry_at:1900000},requests:0});
+          assert.deepEqual(reporting,{enabled:false,saved:{enabled:false,install_id:'a'.repeat(32),next_at:99000000,attempt_version:version,retry_at:1900000},requests:0});
           assert.equal(await page.locator('#settingsDialog [role=switch]').count(),2);
           assert.equal(await page.locator('#usageEnabled,#usageTitle,#usageHelp,#usageStatus').count(),0);
           assert.doesNotMatch(await page.locator('#settingsDialog').innerText(),/匿名|地区统计|anonymous|country.*statistics/i);

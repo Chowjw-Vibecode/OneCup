@@ -1,4 +1,4 @@
-import {isUsageEnvironment} from './usage.js?v=0.2.48';
+import {isUsageEnvironment} from './usage.js?v=0.2.49';
 
 const DB = 'onecup.updatePairing.v1';
 const CHALLENGE = /^[A-Za-z0-9_.-]{1,240}$/;
