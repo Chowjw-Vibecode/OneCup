@@ -65,5 +65,9 @@ assert(await apply.isDisabled(),'No service context yet');
 await p.evaluate(()=>{thisCup.state.info={fullVersion:'fixture'};thisCup.render()});
 assert(await apply.isEnabled(),'Ready after the service context arrives');
 await apply.click();await host.waitFor({state:'detached'});assert.equal(await p.evaluate(()=>libraryWrites.length),1);assert.equal(await p.evaluate(()=>libraryWrites[0].profile.target_weight),36);
+await p.evaluate(()=>{const s=thisCup.state,entry=s.profiles[0];entry.profile.target_weight=null;s.workflow.context.targetYield=37;profileLibrary.open(entry)});
+assert.match(await host.locator('.pl-guide').innerText(),language==='en'?/keep the current target of 37 g/:/沿用当前的 37 g/);
+await p.evaluate(()=>{thisCup.state.workflow.context.targetYield=39;profileLibrary.refresh()});
+assert.match(await host.locator('.pl-guide').innerText(),/39 g/);
 assert.deepEqual(errors,[]);results.push({viewport:[width,height],language,passed:true});await p.close();}
 await b.close();fs.writeFileSync(out+'/browser-results.json',JSON.stringify(results,null,2));console.log(JSON.stringify(results));})().catch(e=>{console.error(e);process.exit(1)});

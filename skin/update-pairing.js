@@ -1,4 +1,4 @@
-import {isUsageEnvironment} from './usage.js?v=0.2.49';
+import {isUsageEnvironment} from './usage.js?v=0.2.50';
 
 const DB = 'onecup.updatePairing.v1';
 const CHALLENGE = /^[A-Za-z0-9_.-]{1,240}$/;
@@ -67,7 +67,10 @@ export async function readPairedReceipt(context,attempt,fetchImpl=globalThis.fet
   if (!isUsageEnvironment(context) || !CHALLENGE.test(attempt)) throw failure('Invalid receipt');
   // Status codes from this GET describe the receipt, never the install POST.
   try { return await helperRequest(context,fetchImpl,'GET',{attempt}); }
-  catch { throw failure('Unconfirmed update'); }
+  catch(error) {
+    if(error.status===404 && error.details?.code==='unknown_attempt')return {state:'unknown_attempt'};
+    throw failure('Unconfirmed update');
+  }
 }
 
 export async function preparePairedInstall(context,target,{keys=pairingKeys,fetchImpl=globalThis.fetch,

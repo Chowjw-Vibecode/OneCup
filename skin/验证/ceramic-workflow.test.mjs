@@ -58,7 +58,7 @@ function ceramicFixture({language='zh',stored=null,sessionStorage={getItem(){ret
   setWorkflow:w=>{state.workflow=copy(w);state.draft=copy(w);},updateAux:w=>{state.workflow=copy(w);},
   openDialog:id=>{state.modal=id;api.render();},closeDialog:()=>{ui.beforeClose(state.modal);state.modal=null;api.render();},
   openProfiles:()=>calls.push(['openProfiles']),command:action=>calls.push(['command',action])};
- const context=vm.createContext({openFlavorWheel:options=>{flavorOptions=options;flavorHandle={closed:false,close(){flavorHandle.closed=true;options.onClose()}};return flavorHandle;},stageLabel,document:dom.document,structuredClone,guardDismissClick(){},location:{search:"?api=fixture"},sessionStorage,paintGauge(){},setGroupHeadHint(){},mountBeans:(_host,options)=>{beansOptions=options;},mountProfileEditor(){}});
+ const context=vm.createContext({openFlavorWheel:options=>{flavorOptions=options;flavorHandle={closed:false,close(){flavorHandle.closed=true;options.onClose()}};return flavorHandle;},stageLabel,document:dom.document,structuredClone,guardDismissClick(){},location:{search:"?api=fixture"},sessionStorage,paintGauge(){},setGroupHeadHint(){},mountBeans:(_host,options)=>{beansOptions=options;},mountProfileEditor(_host,options){api.editor=options}});
  vm.runInContext(pitcherSource.replace(/export function /g,'function '),context);
  vm.runInContext(ceramicSource.replace(/^import .*;\n/gm,'').replace('export function mountCeramic','function mountCeramic'),context);
  ui=context.mountCeramic(api);
@@ -658,4 +658,42 @@ test('草稿恢复仅覆盖实际编辑字段，保留主动清除的酸度与�
  assert.equal(await restored.get('ceramicSaveTaste').onclick(),true);
  const saved=restored.storage.get('/store/thiscup/tasting-shot-1');
  assert.deepEqual(saved.flavors,['Cherry']);assert.equal(saved.like,'neutral');assert.equal(saved.bean,null);assert.equal(saved.acid,null);
+});
+
+test('targetless editor save keeps the effective yield visible and omits null from PUT',async()=>{
+ const f=ceramicFixture();f.state.mode='ready';
+ f.api.setProfileDraft=p=>{f.state.draft.profile=p};
+ f.get('profileDetails').onclick();
+ f.api.editor.onSave({...f.state.draft.profile,target_weight:null,steps:[{temperature:91}]});
+ assert.equal(f.state.draft.context.targetYield,40);
+ assert.equal(f.get('ceramicYield').textContent,'40');
+ const c=new DecaidClient('http://fixture.invalid');let patch;
+ c.requireIdle=async()=>{};c.get=async()=>patch?f.state.draft:f.state.workflow;c.put=async(_,p)=>{patch=p};
+ await c.saveWorkflow({...f.state.draft,context:{targetYield:null}},f.state.workflow);
+ assert.equal(patch.context?.targetYield,undefined);assert.equal(patch.profile.steps[0].temperature,91);
+});
+
+test('integer-only fields reject fractional edits before PUT and preserve untouched legacy fractions',async()=>{
+ const c=new DecaidClient('http://fixture.invalid'),writes=[];
+ const base={profile:{title:'P'},steamSettings:{duration:30.5,flow:1.5}};
+ c.requireIdle=async()=>{};c.get=async()=>writes.length?{...base,steamSettings:{...base.steamSettings,...writes[0].steamSettings}}:base;
+ c.put=async(_,p)=>writes.push(p);
+ for(const group of ['steamSettings','hotWaterData','rinseData']){
+  for(const field of ['duration','targetTemperature',...(group==='hotWaterData'?['volume']:[])]){
+   await assert.rejects(c.saveWorkflow({[group]:{[field]:31.5}},base),{code:'integerOnly'});
+  }
+ }
+ assert.equal(writes.length,0);
+ const read=await c.saveWorkflow({steamSettings:{duration:30.5,flow:1.6}},base);
+ assert.deepEqual(writes,[{steamSettings:{flow:1.6}}]);assert.equal(read.steamSettings.duration,30.5);
+});
+
+test('keypad blocks decimals for duration but allows flow and keeps a legacy value visible',()=>{
+ const {get,document}=domFixture(),s={selectedKey:'steamSettings.duration',keyText:'30.5',keyFresh:true};
+ const ctx=vm.createContext({s,$:get,document,num:Number,t:key=>key,editable:()=>true});
+ vm.runInContext(appSource.slice(appSource.indexOf('const auxiliarySpecs ='),appSource.indexOf('const profileOf ='))+
+  '\nconst parameterSpec = key=>auxiliarySpecs[key];\n'+appFunction('renderKeypad')+appFunction('keypadInput'),ctx);
+ ctx.renderKeypad();assert.equal(get('keypadDone').disabled,true);assert.equal(s.keyText,'30.5');
+ ctx.keypadInput('3');ctx.keypadInput('.');assert.equal(s.keyText,'3');
+ s.selectedKey='steamSettings.flow';ctx.keypadInput('.');assert.equal(s.keyText,'3.');
 });

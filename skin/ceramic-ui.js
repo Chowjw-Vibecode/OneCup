@@ -1,12 +1,12 @@
-import {beanSnapshot} from './cup-telemetry.js?v=0.2.49';
-import {openFlavorWheel} from './flavor-wheel.js?v=0.2.49';
-import {mountSteamPitcher} from './steam-pitcher.js?v=0.2.49';
-import {stageLabel} from './stage-labels.js?v=0.2.49';
-import {guardDismissClick} from './dismiss-guard.js?v=0.2.49';
-import {mountBeans} from './beans.js?v=0.2.49';
-import {paintGauge} from './instruments.js?v=0.2.49';
-import {setGroupHeadHint} from './ghc-icons.js?v=0.2.49';
-import {mountProfileEditor} from './profile-editor.js?v=0.2.49';
+import {beanSnapshot} from './cup-telemetry.js?v=0.2.50';
+import {openFlavorWheel} from './flavor-wheel.js?v=0.2.50';
+import {mountSteamPitcher} from './steam-pitcher.js?v=0.2.50';
+import {stageLabel} from './stage-labels.js?v=0.2.50';
+import {guardDismissClick} from './dismiss-guard.js?v=0.2.50';
+import {mountBeans} from './beans.js?v=0.2.50';
+import {paintGauge} from './instruments.js?v=0.2.50';
+import {setGroupHeadHint} from './ghc-icons.js?v=0.2.50';
+import {mountProfileEditor} from './profile-editor.js?v=0.2.50';
 export function mountCeramic(api){
  const $=id=>document.getElementById(id),s=api.state;
  const pitcherPrompt=mountSteamPitcher(api);
@@ -172,7 +172,7 @@ export function mountCeramic(api){
   const modal=s.modal; if(modal)$(modal).hidden=true;s.modal=null;
   profileEditor=mountProfileEditor(document.body,{profile:s.draft.profile,locale:s.language,onSave:profile=>{
    api.setProfileDraft(profile);
-   if(profile.target_weight!==undefined)s.draft.context={...s.draft.context,targetYield:profile.target_weight};
+   if(Number.isFinite(profile.target_weight))s.draft.context={...s.draft.context,targetYield:profile.target_weight};
    api.openDialog('ceramicAdjustDialog');
   },onCancel:()=>api.openDialog(modal||'ceramicAdjustDialog')});
  };
@@ -307,7 +307,7 @@ export function mountCeramic(api){
   document.querySelectorAll('[data-ceramic-steam-step],[data-ceramic-steam-edit]').forEach(b=>b.disabled=canStop||s.busy);
   setGroupHeadHint($('ceramicSteamMessage'),running||api.canStart()?'':text('应用参数后，按冲煮头蒸汽键开始','Apply settings, then press the group-head steam button'),'steam');
  }
- function steamValue(k,v){const limits={temperature:[135,160],flow:[.1,3],duration:[1,300]};if(!Number.isFinite(v)||v<limits[k][0]||v>limits[k][1])throw Error(text('数值超出范围','Value is out of range'));steam[steamKeys[k]]=Math.round(v*10)/10;renderSteam()}
+ function steamValue(k,v){const limits={temperature:[135,160],flow:[.1,3],duration:[1,300]};if(!Number.isFinite(v)||v<limits[k][0]||v>limits[k][1])throw Error(text('数值超出范围','Value is out of range'));if(k!=='flow'&&!Number.isInteger(v))throw Error(text('请输入整数','Enter a whole number'));steam[steamKeys[k]]=Math.round(v*10)/10;renderSteam()}
  document.querySelectorAll('[data-ceramic-steam-step]').forEach(b=>b.onclick=()=>{const [k,d]=b.dataset.ceramicSteamStep.split(':');try{steamValue(k,Number(steam?.[steamKeys[k]])+Number(d)*(k==='flow'?.1:1))}catch(e){error(e)}});
  document.querySelectorAll('[data-ceramic-steam-edit]').forEach(b=>b.onclick=()=>api.openCustomNumber({value:steam?.[steamKeys[b.dataset.ceramicSteamEdit]],key:'steamSettings.'+steamKeys[b.dataset.ceramicSteamEdit],onSave:v=>steamValue(b.dataset.ceramicSteamEdit,v)}));
  $('ceramicSteamApply').onclick=()=>api.withWrite(async()=>{

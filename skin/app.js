@@ -1,22 +1,22 @@
-import {registerWaterStatus,updateWaterStatus} from "./water-status.js?v=0.2.49";
-import {mountProfileLibrary,libraryHistoryIdentity} from "./profile-library.js?v=0.2.49";
-import {isPreparation,isProfileSample,shotMeasurements,collapseProgress} from "./brew-timeline.js?v=0.2.49";
-import {stageLabel} from "./stage-labels.js?v=0.2.49";
-import {pendingInventoryIds,pendingInventoryCursor,rememberInventoryAttempt,rememberInventoryShot,forgetInventoryShot} from "./inventory-pending.js?v=0.2.49";
-import {consumeSavedShot} from "./shot-inventory.js?v=0.2.49";
-import {telemetryPath} from "./chart-path.js?v=0.2.49";
-import {setGroupHeadHint} from "./ghc-icons.js?v=0.2.49";
-import {mountProfileIntro} from "./profile-intro.js?v=0.2.49";
-import {mountOnlineProfiles} from "./online-profiles.js?v=0.2.49";
-import {mountCeramic} from "./ceramic-ui.js?v=0.2.49";
-import {paintGauge,gaugeSpec} from "./instruments.js?v=0.2.49";
-import { DecaidClient, selectedProfileContext, profileExecutionKey, resolveProfileIdentity, rebaseWorkflowDraft } from "./client.js?v=0.2.49";
-import { createDisplayManager, DEFAULT_DISPLAY_PREFERENCES } from "./display.js?v=0.2.49";
-import {copyPairingPublicKey,preparePairedInstall,readPairedReceipt} from "./update-pairing.js?v=0.2.49";
-import { createSkinUpdater } from "./update.js?v=0.2.49";
-import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.49';
-import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.49";
-import { observeScrollFade, updateScrollFade } from "./scroll-fade.js?v=0.2.49";
+import {registerWaterStatus,updateWaterStatus} from "./water-status.js?v=0.2.50";
+import {mountProfileLibrary,libraryHistoryIdentity} from "./profile-library.js?v=0.2.50";
+import {isPreparation,isProfileSample,shotMeasurements,collapseProgress} from "./brew-timeline.js?v=0.2.50";
+import {stageLabel} from "./stage-labels.js?v=0.2.50";
+import {pendingInventoryIds,pendingInventoryCursor,rememberInventoryAttempt,rememberInventoryShot,forgetInventoryShot} from "./inventory-pending.js?v=0.2.50";
+import {consumeSavedShot} from "./shot-inventory.js?v=0.2.50";
+import {telemetryPath} from "./chart-path.js?v=0.2.50";
+import {setGroupHeadHint} from "./ghc-icons.js?v=0.2.50";
+import {mountProfileIntro} from "./profile-intro.js?v=0.2.50";
+import {mountOnlineProfiles} from "./online-profiles.js?v=0.2.50";
+import {mountCeramic} from "./ceramic-ui.js?v=0.2.50";
+import {paintGauge,gaugeSpec} from "./instruments.js?v=0.2.50";
+import { DecaidClient, selectedProfileContext, profileExecutionKey, resolveProfileIdentity, rebaseWorkflowDraft } from "./client.js?v=0.2.50";
+import { createDisplayManager, DEFAULT_DISPLAY_PREFERENCES } from "./display.js?v=0.2.50";
+import {copyPairingPublicKey,preparePairedInstall,readPairedReceipt} from "./update-pairing.js?v=0.2.50";
+import { createSkinUpdater } from "./update.js?v=0.2.50";
+import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.50';
+import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.50";
+import { observeScrollFade, updateScrollFade } from "./scroll-fade.js?v=0.2.50";
 
 const $ = (id) => document.getElementById(id);
 const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
@@ -69,7 +69,7 @@ let cupPersistenceWarningAt=0;
 let skinUpdater;
 registerWaterStatus();
 
-const SKIN_VERSION = "0.2.49";
+const SKIN_VERSION = "0.2.50";
 const s = {
   language: store.get("language", "zh"),
   theme: store.get("theme", "light"),
@@ -190,6 +190,7 @@ const strings = {
     updateWaiting: "等待空闲，并保留未保存的修改",
     updateScheduled: "等待下次定时检查，也可点「检查更新」",
     updateStableRequired: "更新助手仅支持正式版之间的升级。请在 Decaid 手动安装正式版。",
+    updateMissing: "安装结果待核实。请在 Decaid 核对，确认没有安装任务后，关闭自动更新即可手动解除等待。",
     updateLegacyBusy: "旧助手有另一笔安装待核实，本次未安装。请在 Decaid 核对。若确认没有安装任务，关闭自动更新后可解除等待。",
     updateLegacyVerify: "请先在 Decaid 核实没有进行中的安装。解除等待后自动更新保持关闭。",
     updateLegacyRelease: "已确认无安装任务，解除等待",
@@ -286,6 +287,7 @@ const strings = {
     requestFailed: "请求失败，请重试",
     scaleTared: "清零指令已发送",
     partialReadback: "读回值与请求不同，草稿已保留。请先重新读取，再调整。",
+    integerOnly: "请输入整数",
     invalidValue: "请输入范围内的数值",
     range: "范围",
     settingsSaved: "设置已读回",
@@ -406,6 +408,7 @@ const strings = {
     updateWaiting: "Waiting for idle with no unsaved edits",
     updateScheduled: "Waiting for the next scheduled check. You can check manually now.",
     updateStableRequired: "The helper only updates stable releases to stable releases. Install a stable skin manually in Decaid.",
+    updateMissing: "Installation unconfirmed. Check Decaid. If no installation is running, turn off automatic updates to clear the hold.",
     updateLegacyBusy: "The old helper was busy. This request was declined. Check Decaid for another installation. If none is active, turn off automatic updates to clear the hold.",
     updateLegacyVerify: "Check in Decaid that no installation is running. Automatic updates will stay off.",
     updateLegacyRelease: "I verified no install is running. Clear hold",
@@ -505,6 +508,7 @@ const strings = {
     requestFailed: "Request failed. Please try again.",
     scaleTared: "Tare requested",
     partialReadback: "Readback differs from your request. Your draft is retained. Reload before adjusting again.",
+    integerOnly: "Enter a whole number",
     invalidValue: "Enter a number within the range",
     range: "Range",
     settingsSaved: "Settings read back",
@@ -901,7 +905,7 @@ async function pollWorkflow() {
   if (
     workflowPollClosed ||
     !client ||
-    !s.workflow ||
+    (!s.workflow && !s.retryContext) ||
     s.workflowPollInFlight ||
     s.busy ||
     s.awaiting
@@ -911,6 +915,10 @@ async function pollWorkflow() {
   const revision = s.workflowRevision ?? 0;
   s.workflowPollInFlight = true;
   try {
+    if (s.retryContext) {
+      await loadInitialContext(sourceClient, s.connectSequence, false);
+      return;
+    }
     const workflow = await sourceClient.get("/workflow");
     if (
       workflowPollClosed ||
@@ -945,6 +953,7 @@ function setParam(key, value) {
   const spec = paramSpec[key] ?? auxiliarySpecs[key];
   if (!spec || !Number.isFinite(value) || value < spec.min || value > spec.max)
     throw new Error(t("invalidValue"));
+  if (auxiliarySpecs[key]?.step === 1 && !Number.isInteger(value)) throw new Error(t("integerOnly"));
   const w = clone(s.draft);
   if (key === "dose") {
     w.context = { ...w.context, targetDoseWeight: value };
@@ -1015,8 +1024,12 @@ function renderKeypad() {
     $("keypadRange").textContent =
       `${t("range")} ${spec.min}–${spec.max} ${spec.unit}`;
   }
+  const integer = auxiliarySpecs[s.selectedKey]?.step === 1;
+  document.querySelector('[data-key="."]').disabled = integer;
+  if (integer) $("keypadRange").textContent += " · " + t("integerOnly");
   const value = num(s.keyText);
   $("keypadDone").disabled =
+    (integer && !Number.isInteger(value)) ||
     !spec ||
     value === null ||
     value < spec.min ||
@@ -1028,6 +1041,7 @@ function keypadInput(key) {
     s.keyText = s.keyFresh ? "" : s.keyText.slice(0, -1);
     s.keyFresh = false;
   } else if (key === ".") {
+    if (auxiliarySpecs[s.selectedKey]?.step === 1) return;
     if (s.keyFresh) s.keyText = "0";
     if (!s.keyText.includes(".")) s.keyText = (s.keyText || "0") + ".";
     s.keyFresh = false;
@@ -1116,10 +1130,12 @@ async function sendCommand(action) {
       toast(s.language === "zh" ? "请在 Decaid 固件页面管理更新" : "Manage the update in Decaid’s firmware screen.");
       return;
     }
-    if (s.stopPending) return;
+    const sentAt = globalThis.performance?.now() ?? Date.now();
+    if (s.stopPending && sentAt - s.stopSentAt < 1000) return;
+    s.stopSentAt = sentAt;
     const stopClient = client;
     const stopSequence = s.connectSequence;
-    const currentStop = () => client === stopClient && s.connectSequence === stopSequence;
+    const currentStop = () => s.stopSentAt === sentAt && client === stopClient && s.connectSequence === stopSequence;
     s.stopPending = true;
     s.awaiting = null;
     render();
@@ -1272,9 +1288,10 @@ function persistRunDraft(force = false) {
   try { sessionStorage.setItem('thiscup.run', JSON.stringify({base:s.baseUrl,id:s.runId,origin:s.runOrigin,originKnown:s.runOriginKnown,trace:s.trace})); } catch {}
 }
 function onSnapshot(snapshot) {
+  if ("machineInfo" in snapshot) s.machineInfo = snapshot.machineInfo;
   const incomingTime = Date.parse(snapshot.machine?.timestamp);
   const acceptedTime = Date.parse(s.snapshot.machine?.timestamp);
-  if (Number.isFinite(incomingTime) && Number.isFinite(acceptedTime) && incomingTime < acceptedTime) return;
+  if (Number.isFinite(incomingTime) && Number.isFinite(acceptedTime) && incomingTime < acceptedTime && !(snapshot.clockEpoch > (s.snapshot.clockEpoch ?? 0))) return;
   const previousState = machineState();
   let justStopped = false;
   const scaleForPoint = alignedScale(snapshot.scale, incomingTime);
@@ -1555,6 +1572,7 @@ async function connect(base) {
   if (s.busy || s.awaiting) return;
   $("settingsError").textContent = "";
   const sequence = ++s.connectSequence;
+  s.retryContext = false;
   s.stopPending = false;
   s.stopAwaiting = false;
   displayManager?.stop();
@@ -1619,32 +1637,40 @@ async function connect(base) {
     }
     s.grinderSubscription = client.grinder.subscribe(() => renderDevicesAndAmbient());
     s.grinderObserverStop = client.grinder.observe();
+    s.machineInfo = null;
     const subscribedClient = client;
     client.subscribe(snapshot => { if (client === subscribedClient) onSnapshot(snapshot); },
       connection => { if (client === subscribedClient) onConnection(connection); });
-    const context = await client.loadContext();
-    if (sequence !== s.connectSequence) return;
-    s.info = context.info;
-    s.settings = context.settings ?? {};
-    usageReporter?.refresh();
-    skinUpdater?.refresh();
-    s.machineInfo = context.machineInfo ?? null;
-    s.devices = Array.isArray(context.devices) ? context.devices : [];
-    s.profiles = Array.isArray(context.profiles) ? context.profiles : [];
-    if (!sameAddress) s.profileIdentity = null;
-    setWorkflow(context.workflow, { force: !sameAddress });
-    store.set("baseUrl", s.baseUrl);
-    window.thisCupGrinderPanel?.restoreClient?.();
-    if (!s.workflowConflict) status("");
-    await Promise.allSettled([loadFavorites(), refreshHistory(false)]);
-    render();
-    return true;
+    s.retryContext = true;
+    s.workflowPollInFlight = true;
+    try { return await loadInitialContext(client, sequence, !sameAddress); }
+    finally { if (sequence === s.connectSequence) s.workflowPollInFlight = false; }
   } catch (error) {
     if (sequence !== s.connectSequence) return;
     status(explainError(error), true);
     $("settingsError").textContent = explainError(error);
     render();
   }
+}
+async function loadInitialContext(sourceClient, sequence, force) {
+  const context = await sourceClient.loadContext();
+  if (sequence !== s.connectSequence || sourceClient !== client || workflowPollClosed) return;
+  s.retryContext = false;
+  $("settingsError").textContent = "";
+  s.info = context.info;
+  s.settings = context.settings ?? {};
+  usageReporter?.refresh();
+  skinUpdater?.refresh();
+  s.devices = Array.isArray(context.devices) ? context.devices : [];
+  s.profiles = Array.isArray(context.profiles) ? context.profiles : [];
+  if (force) s.profileIdentity = null;
+  setWorkflow(context.workflow, { force });
+  store.set("baseUrl", s.baseUrl);
+  window.thisCupGrinderPanel?.restoreClient?.();
+  if (!s.workflowConflict) status("");
+  await Promise.allSettled([loadFavorites(), refreshHistory(false)]);
+  render();
+  return true;
 }
 let renderPending = false;
 function scheduleRender() {
@@ -2671,6 +2697,7 @@ function setHotWaterParam(key, value) {
     value > spec.max
   )
     throw new Error(t("invalidValue"));
+  if (spec.step === 1 && !Number.isInteger(value)) throw new Error(t("integerOnly"));
   s.hotWaterDraft[field] = value;
   s.hotWaterMessage = "";
   s.hotWaterError = false;
@@ -2807,11 +2834,11 @@ function renderSkinUpdateSetting() {
   const labels={
     available:value.enabled?'updateAvailable':'updateAvailableOff',disabled:'updateDisabled',
     waiting:'updateWaiting',scheduled:'updateScheduled',checking:'updateChecking',installing:'updateInstalling',
-    awaiting_confirmation:value.legacyConflict?(value.enabled?'updateLegacyBusy':'updateLegacyVerify'):'updateConfirming',
+    awaiting_confirmation:value.recoverable?(value.enabled?'updateMissing':'updateLegacyVerify'):value.legacyConflict?(value.enabled?'updateLegacyBusy':'updateLegacyVerify'):'updateConfirming',
     reload_pending:'updateReload',current:'updateCurrent',error:'updateError',unsupported:'updateUnsupported',
     pairing_required:'updatePairRequired',storage_error:'updateStorageError',stable_required:'updateStableRequired'
   };
-  $('skinUpdateLegacyRelease').hidden=!(value.legacyConflict&&!value.enabled&&isUsageEnvironment(skinUpdateContext()));
+  $('skinUpdateLegacyRelease').hidden=!((value.legacyConflict||value.recoverable)&&!value.enabled&&isUsageEnvironment(skinUpdateContext()));
   $('skinUpdateEnabled').setAttribute('aria-checked',String(value.enabled));
   $('skinUpdateEnabled').textContent=t(value.enabled?'settingOn':'settingOff');
   $('skinCurrentVersion').textContent='OneCup · '+t('currentSkinVersion')+' '+SKIN_VERSION;
@@ -4062,7 +4089,7 @@ function profileLibraryHistory(){
 
 window.profileLibrary = mountProfileLibrary({
  getEntries:()=>s.profiles, getFavorites:()=>s.favorites, getLanguage:()=>s.language,
- getHistory:profileLibraryHistory,
+ getHistory:profileLibraryHistory, getCurrentYield:()=>s.workflow?.context?.targetYield,
  onSelect:entry=>{s.selectedProfile=entry;s.selectedProfileUnavailable=false;s.profileSelectionRevision=(s.profileSelectionRevision??0)+1;},
  onFavorite:entry=>toggleFavorite(entry.id),
  canApply:()=>editable()&&!dirty()&&!hotWaterDirty()&&!s.workflowConflict,

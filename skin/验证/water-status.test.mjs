@@ -155,3 +155,16 @@ test('Refreshes the override without reconnecting or overlapping slow reads', as
   assert.equal(waterView(client.snapshot,live,'zh').tone,'normal');
   assert.equal(requests,3);
 });
+
+test('machine stream reconnect rechecks screen controls even with the same device ID',async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ const c=new DecaidClient('http://fixture.invalid',{WebSocket:class{close(){}}});
+ let reads=0;
+ c.get=async path=>path==='/machine/info'?{model:'DE1Pro',GHC:++reads>1}:[];
+ t.after(c.subscribe(()=>{}));
+ c.setDevices([{type:'machine',state:'connected',id:'same'}]);await Promise.resolve();
+ assert.equal(c.snapshot.machineInfo.GHC,false);
+ c.sockets.get('/machine/snapshot').onclose();assert.equal(c.snapshot.machineInfo,null);
+ t.mock.timers.tick(2000);c.sockets.get('/machine/snapshot').onopen();await Promise.resolve();
+ assert.equal(c.snapshot.machineInfo.GHC,true);
+});

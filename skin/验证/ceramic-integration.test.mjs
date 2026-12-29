@@ -861,3 +861,61 @@ test('reconnect drops old loading indicators, and a different address drops devi
   assert.equal(Boolean(s.workflow),same);assert.equal(Boolean(s.machineInfo),same);assert.equal(Boolean(s.info),same);
  }
 });
+
+test('late machine identity reaches screen start and stale info cannot cross handoff',async()=>{
+ const {DecaidClient}=await import('../client.js');
+ const f=fixture(),dispatch=machineDispatch(f),c=new DecaidClient('http://fixture.invalid');
+ const reads=[];
+ c.snapshot.machine=f.s.snapshot.machine;c.closed=false;c.emit=()=>dispatch.snapshot({...c.snapshot});
+ c.get=path=>path==='/machine/info'?new Promise(resolve=>reads.push(resolve)):Promise.resolve({});
+ const devices=id=>{c.setDevices(id?[{id,type:'machine',state:'connected'}]:[]);c.emit()};
+ const canStart=vm.runInContext(appSource.match(/const canStartFromScreen = (.*);/)[1],dispatch.context);
+ devices(null);devices('A');assert.equal(canStart(),false);
+ devices('B');reads[1]({model:'B',GHC:false});await flush();assert.equal(canStart(),true);
+ reads[0]({model:'A',GHC:true});await flush();assert.equal(canStart(),true);
+ devices(null);assert.equal(canStart(),false);
+ devices('B');reads[2]({model:'B',GHC:true});await flush();assert.equal(canStart(),false);
+});
+
+test('a user can resend a stalled stop and late failure cannot overwrite it',async()=>{
+ const f=appFixture(['sendCommand']),first=deferred();let now=0,count=0;
+ f.context.performance={now:()=>now};
+ f.context.client.command=()=>++count===1?first.promise:Promise.resolve();
+ const pending=f.context.sendCommand('stop');
+ now=1100;assert.equal(count,1);
+ await f.context.sendCommand('stop');assert.equal(count,2);
+ first.reject(Error('late'));await pending;
+ assert.equal(f.s.stopAwaiting,true);assert.equal(f.calls.some(([k])=>k==='toast'),false);
+});
+
+test('poll retries incomplete context with reads only and preserves local edits',async()=>{
+ const f=appFixture(['pollWorkflow','setWorkflow']);
+ vm.runInContext(appSource.slice(appSource.indexOf('async function connect(base)'),appSource.indexOf('let renderPending = false;')),f.context);
+ const draft=f.s.draft;let reads=0;
+ f.s.workflow=null;f.s.retryContext=true;f.s.ceramicDraftActive=true;
+ Object.assign(f.context,{workflowPollClosed:false,displayManager:null,usageReporter:null,skinUpdater:null,
+  store:{set(){}},loadFavorites(){},refreshHistory(){},markWorkflowConflict(){f.s.workflowConflict=true}});
+ f.context.client={async loadContext(){if(!reads++)throw Error('503');return {info:{version:'1'},workflow:{profile:{title:'remote'}}}}};
+ await f.context.pollWorkflow();await f.context.pollWorkflow();
+ assert.equal(reads,2);assert.equal(f.s.retryContext,false);assert.equal(f.s.info.version,'1');
+ assert.equal(f.s.draft,draft);assert.equal(f.s.workflowConflict,true);
+});
+
+test('clock rollback needs paced machine frames before scale and screen recover',async t=>{
+ const {DecaidClient}=await import('../client.js');
+ let now=10000;t.mock.method(performance,'now',()=>now);
+ const c=new DecaidClient('http://fixture.invalid',{WebSocket:class{close(){}}});
+ c.get=async()=>[];
+ const f=fixture(),dispatch=machineDispatch(f);
+ t.after(c.subscribe(s=>dispatch.snapshot({...s})));
+ c.setDevices([{id:'m',type:'machine',state:'connected'},{id:'s',type:'scale',state:'connected'}]);
+ const send=(kind,time)=>c.sockets.get('/'+kind+'/snapshot').onmessage({data:JSON.stringify({timestamp:new Date(time).toISOString(),state:{state:'idle'},weight:time})});
+ send('machine',70000);send('scale',70000);
+ now+=6000;send('machine',10000);assert.equal(c.connection.stale,true);assert.equal(c.lastMachineTimestamp,70000);
+ send('machine',10100);send('machine',10200);assert.equal(c.lastMachineTimestamp,70000);
+ now+=1100;send('machine',11100);assert.equal(c.connection.stale,true);
+ send('machine',70000);assert.equal(c.connection.stale,true);
+ now+=200;send('machine',11300);send('scale',11300);
+ assert.equal(c.connection.stale,false);assert.equal(Date.parse(f.s.snapshot.machine.timestamp),11300);
+ assert.equal(c.snapshot.scale.weight,11300);assert.equal(c.connection.scaleStale,false);
+});

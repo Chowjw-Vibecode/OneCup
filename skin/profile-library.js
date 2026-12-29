@@ -1,7 +1,7 @@
-import {profileLibraryData} from './profile-library-data.js?v=0.2.49';
-import {selectedProfileContext,profileExecutionKey} from './client.js?v=0.2.49';
-import {stageLabel} from './stage-labels.js?v=0.2.49';
-import {observeScrollFade,updateScrollFade} from './scroll-fade.js?v=0.2.49';
+import {profileLibraryData} from './profile-library-data.js?v=0.2.50';
+import {selectedProfileContext,profileExecutionKey} from './client.js?v=0.2.50';
+import {stageLabel} from './stage-labels.js?v=0.2.50';
+import {observeScrollFade,updateScrollFade} from './scroll-fade.js?v=0.2.50';
 
 const number = v => v !== null && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v)) ? Number(v) : null;
 const format = v => number(v) === null ? '—' : String(Math.round(Number(v) * 100) / 100);
@@ -95,7 +95,7 @@ export function mountProfileLibrary(api={}) {
  function clearScrollFades(){for(const fn of fadeCleanups)try{fn();}catch{}fadeCleanups=[];}
  function trackScrollFade(el){if(el)fadeCleanups.push(observeScrollFade(el));}
  function takeRefreshKey(){
-  const inputs=[api.getEntries?.(),favorites(),history(),language(),canApply()];
+  const inputs=[api.getEntries?.(),favorites(),history(),language(),canApply(),api.getCurrentYield?.()];
   if(previousInputs&&inputs.every((value,index)=>value===previousInputs[index]))return lastKey;
   previousInputs=inputs;
   return stable(inputs);
@@ -159,6 +159,11 @@ export function mountProfileLibrary(api={}) {
  const bar=el('div','pl-toolbar');bar.append(button('‹ 返回列表',back),el('small','','资料保存在皮肤中'));root.querySelector('.pl-content').append(bar);
  const surface=el('section','pl-detail'),head=el('div','pl-detail-head');head.append(el('h2','',entry.profile.title));const star=button(favorites().includes(entry.id)?'★':'☆',async()=>{await api.onFavorite?.(entry);if(root)render();},'pl-star');star.setAttribute('aria-label',favorites().includes(entry.id)?'移出常用':'加入常用');star.setAttribute('aria-pressed',String(favorites().includes(entry.id)));head.append(star);surface.append(head);
  const grid=el('div','pl-detail-grid'),left=el('div','pl-chart-pane'),right=el('aside','pl-guide');left.append(recipeBox(entry));
+ const inherited=api.getCurrentYield?.();
+ if(!Number.isFinite(selectedProfileContext(entry).targetYield)&&Number.isFinite(inherited)){
+  if(language()==='en')section(right,'Yield target',`No target saved. This profile will keep the current target of ${inherited} g.`);
+  else section(right,'出液目标',`方案未设目标，将沿用当前的 ${inherited} g。`);
+ }
  const rv=libraryRecipe(entry,history(),entries()),meta=profileLibraryData[entry.profile.title];if(rv.source==='上次记录')section(right,'上次记录','按保存的方案身份匹配；没有身份时仅在同名唯一的方案中匹配。');else if(meta?.referenceNote)section(right,'配方参考',meta.referenceNote);
  if(rv.source!=='保存配方'&&positive(entry.profile.target_weight)&&rv.yield!==entry.profile.target_weight)section(right,'当前保存目标',`重量目标 ${format(entry.profile.target_weight)} g；上方 ${rv.source} 不改变实际保存方案。`);
  left.append(el('h3','pl-chart-heading','曲线预览 · 压力 / 流量 / 温度'));const plot=el('div','pl-chart');plot.append(libraryChart(entry.profile));left.append(plot,el('p','pl-chart-note','保存设定 · 阶段等宽，非实际时长；平滑过渡为示意'));
@@ -220,7 +225,7 @@ export function mountProfileLibrary(api={}) {
  function render(resetScroll=false){clearScrollFades();if(!root)return;const previous=root.querySelector('.pl-profiles');if(resetScroll)scroll=0;else if(previous)scroll=previous.scrollTop;root.replaceChildren();
  lastKey=takeRefreshKey();
  root.classList.toggle('pl-reading',page==='info');
- const header=el('header','pl-header');const brand=el('img','pl-brand');brand.src=new URL('./assets/ceramic/onecup-brand.svg?v=0.2.49',import.meta.url).href;brand.alt='这一杯 · OneCup';const actions=el('div','water-header-actions');const closeBtn=button('×',dismiss,'pl-close');closeBtn.setAttribute('aria-label','关闭');actions.append(el('onecup-water'),closeBtn);header.append(brand,el('h1','',page==='info'?'方案介绍':'选择方案'),actions);root.append(header);
+ const header=el('header','pl-header');const brand=el('img','pl-brand');brand.src=new URL('./assets/ceramic/onecup-brand.svg?v=0.2.50',import.meta.url).href;brand.alt='这一杯 · OneCup';const actions=el('div','water-header-actions');const closeBtn=button('×',dismiss,'pl-close');closeBtn.setAttribute('aria-label','关闭');actions.append(el('onecup-water'),closeBtn);header.append(brand,el('h1','',page==='info'?'方案介绍':'选择方案'),actions);root.append(header);
  if(page==='info'&&current()){
   const main=el('main','pl-main');
   renderIntroduction(main,current());

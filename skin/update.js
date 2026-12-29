@@ -1,8 +1,8 @@
-import {mirrorReleasesUrl,trustedMirrorAsset,normalizeMirrorReleases,confirmedMirrorDownloadFailure} from './china-mirror.js?v=0.2.49';
+import {mirrorReleasesUrl,trustedMirrorAsset,normalizeMirrorReleases,confirmedMirrorDownloadFailure} from './china-mirror.js?v=0.2.50';
 // Skin-only updates via Decaid's documented installer. No machine command or data reset.
 // Native installer behavior: decentespresso/decaid lib/src/services/webserver/webui_handler.dart
 // and lib/src/webui_support/webui_storage.dart (installFromUrl / _installFromDirectory).
-import {isUsageEnvironment} from './usage.js?v=0.2.49';
+import {isUsageEnvironment} from './usage.js?v=0.2.50';
 export const UPDATE_STORAGE_KEY='thiscup.autoUpdate.v1';
 export const CHINA_MIRROR_STORAGE_KEY='onecup.chinaMirror.v1';
 export const CHINA_MIRROR_REPOSITORY='chowjw/OneCup';
@@ -52,9 +52,10 @@ function decode(raw){
 }
 export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,currentVersion,
  prepareInstall=null,readReceipt=null,storage,fetchImpl=globalThis.fetch?.bind(globalThis),
- now=()=>Date.now(),setTimer=(fn,ms)=>setTimeout(fn,ms),clearTimer=id=>clearTimeout(id),
+ now=()=>Date.now(),elapsed=()=>performance.now(),setTimer=(fn,ms)=>setTimeout(fn,ms),clearTimer=id=>clearTimeout(id),
  reload=()=>globalThis.location.reload(),onStatus=()=>{},events=globalThis.window}={}){
  let saved={enabled:false,nextCheck:0,pending:null},preferenceSaved=true,storageBlocked=false,active=false,disposed=false,timer=null,readyAt=0,working=false,installedVersion=null,availableTarget=null;
+ let nativeHold=null;
  let state={phase:'disabled',version:null};
  let chinaMirror=true,mirrorPreferenceSaved=true,checkSource=null,fallbackUsed=false;
  try{if(storage===undefined)storage=globalThis.localStorage;}catch{storageBlocked=true;preferenceSaved=false;}
@@ -63,6 +64,7 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
   state={phase,version:installedVersion??saved.pending?.version??null,source:checkSource,fallback:fallbackUsed,...detail};
   // A legacy 409 identifies only the rejected request, not the job in progress.
   state.legacyConflict=phase==='awaiting_confirmation'&&Boolean(saved.pending?.waitAbove);
+  if(!saved.pending||saved.pending.attempt||saved.pending.waitAbove)nativeHold=null;
   state.blocked=phase==='installing'||phase==='awaiting_confirmation'||(phase==='storage_error'&&Boolean(saved.pending));
   if(saved.pending?.waitAbove)state.version=null;
   try{onStatus({...state,enabled:saved.enabled,preferenceSaved,chinaMirror,mirrorPreferenceSaved});}catch{}
@@ -167,6 +169,18 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
    checkSource='github';fallbackUsed=true;availableTarget=fallback;emit('available',{version:fallback.version});schedule(RECHECK);
   }catch{emit('error');schedule(CHECK_INTERVAL);}
  }
+ // Observe the same native reservation for 30 installer timeouts. Reload starts over.
+ function nativeExpired(target){
+  if(!samePending(nativeHold?.target,target))nativeHold={target,since:elapsed()};
+  return elapsed()-nativeHold.since>=HOUR;
+ }
+ async function receiptFor(target){
+  try{return await readReceipt(context(),target.attempt);}
+  catch(error){
+   if(error?.status===404 && (error.details?.code??error.details?.error)==='unknown_attempt')return {state:'unknown_attempt'};
+   throw error;
+  }
+ }
  async function verify(owner,target){
   // Read-only resolution remains allowed after opt-out or a machine operation starts.
   if(!isUsageEnvironment(context())||origin(context())!==target.apiOrigin||getClient()!==owner){emit('awaiting_confirmation');schedule(60_000);return;}
@@ -177,33 +191,39 @@ export function createSkinUpdater({getContext=()=>({}),getClient=()=>null,curren
    if(!ownsPending(owner,target))return;
    if(installed && (target.waitAbove ? compare(installed,version(target.waitAbove))>0 : compare(installed,version(target.version))>=0)){finishInstalled({version:installed.value},target);return;}
   }catch{ /* Keep verifying when the native version is temporarily unavailable. */ }
+  let missing=false;
   if(target.attempt && readReceipt){
    try{
-    const receipt=await readReceipt(context(),target.attempt);
+    const receipt=await receiptFor(target);
+    missing=receipt?.state==='unknown_attempt';
     if(!ownsPending(owner,target))return;
     if(receipt?.state==='finished' && await rejected(owner,target,{status:receipt.status,details:{error:receipt.error}}))return;
     // Older helpers also used not_newer when their version read failed.
     if(receipt?.state==='version_unavailable' || (receipt?.state==='not_newer' && installed))return retryVersionRead();
    }catch{ /* A missing receipt cannot rule out a native installation. */ }
   }
-  emit('awaiting_confirmation');schedule(60_000);
+  if(!ownsPending(owner,target))return;
+  const recoverable=!!installed&&!target.waitAbove&&(target.attempt?missing:nativeExpired(target));
+  emit('awaiting_confirmation',{recoverable});schedule(60_000);
  }
- // Only the explicit legacy "busy" refusal permits manual recovery. The user
- // has checked Decaid and opted out. A timeout or a missing receipt never does.
  async function confirmLegacyIdle(){
   const target=saved.pending,owner=getClient();
-  if(!active||disposed||working||!state.legacyConflict||!target?.waitAbove||saved.enabled||!owner?.get)return false;
+  if(!active||disposed||working||!(state.legacyConflict||state.recoverable)||!target||saved.enabled||!owner?.get)return false;
   const valid=()=>active&&!disposed&&isUsageEnvironment(context())&&ownsPending(owner,target)&&!saved.enabled;
   if(!valid())return false;
   working=true;
   try{
+   if(!target.waitAbove){
+    if(target.attempt ? (await receiptFor(target))?.state!=='unknown_attempt' : !nativeExpired(target))return false;
+    if(!valid())return false;
+   }
    const skin=await owner.get('/webui/skins/this-cup');
    const installed=skin?.id==='this-cup'?version(skin.version):null;
    if(!installed||!valid())return false;
-   const difference=compare(installed,version(target.waitAbove));
-   if(difference<0)return false;
+   const difference=compare(installed,version(target.waitAbove??target.version));
+   if(target.waitAbove ? difference<0 : difference>=0)return false;
    if(difference>0){finishInstalled({version:installed.value},target);return state.phase==='reload_pending';}
-   saved.pending=null;
+   saved.pending=null;saved.nextCheck=0;
    if(!persist()){saved.pending=target;emit('storage_error');return false;}
    availableTarget=null;cancel();emit('disabled');return true;
   }catch{return false;}

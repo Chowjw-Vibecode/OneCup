@@ -1,6 +1,6 @@
 // Decaid 0.9 REST/WS adapter. Commands are never replayed after a timeout.
-import {validWaterHeight} from './water-status.js?v=0.2.49';
-import {createGrinderClient} from './grinder.js?v=0.2.49';
+import {validWaterHeight} from './water-status.js?v=0.2.50';
+import {createGrinderClient} from './grinder.js?v=0.2.50';
 // Shared by the library preview and the actual selection write.
 export function selectedProfileContext(entry,currentContext={}) {
   const profile=entry?.profile||entry||{},context={...currentContext};
@@ -136,12 +136,11 @@ export class DecaidClient {
     return this.snapshot.devices;
   }
   async loadContext() {
-    const [workflow,profiles,,info,settings,machineInfo]=await Promise.all([
-      this.get('/workflow'),this.get('/profiles?visibility=visible'),this.refreshDevices(),this.get('/info'),this.get('/settings'),this.get('/machine/info').catch(()=>null)
+    const [workflow,profiles,,info,settings]=await Promise.all([
+      this.get('/workflow'),this.get('/profiles?visibility=visible'),this.refreshDevices(),this.get('/info'),this.get('/settings')
     ]);
-    this.machineInfo=machineInfo;
     this.connection.connected=true;
-    return {workflow,profiles,devices:this.snapshot.devices,info,settings,machineInfo};
+    return {workflow,profiles,devices:this.snapshot.devices,info,settings,machineInfo:this.snapshot.machineInfo??null};
   }
   async requireIdle(){
     const s=await this.get('/machine/state');
@@ -163,7 +162,16 @@ export class DecaidClient {
         if(!same(current,expectedWorkflow))throw new ApiError('其他页面已修改配方，请重新读取后再应用',409,{readback:current},'workflowConflictNotice');
       }
       const payload=clone(workflow); delete payload.machine;
+      // Decaid merges omitted fields but rejects an explicit null yield.
+      if(payload.context?.targetYield===null)delete payload.context.targetYield;
       const patch=expectedWorkflow ? workflowPatch(payload,expectedWorkflow) : payload;
+      // Validate the patch only. Untouched legacy fractions must stay on the device.
+      for(const group of ['steamSettings','hotWaterData','rinseData']){
+        for(const field of ['targetTemperature','duration',...(group==='hotWaterData'?['volume']:[])]){
+          if(field in (patch[group]??{}) && !Number.isInteger(patch[group][field]))
+            throw new ApiError('请输入整数',0,null,'integerOnly');
+        }
+      }
       if(Object.keys(patch).length){ await this.requireIdle(); await this.put('/workflow',patch); }
       const read=await this.get('/workflow');
       try { await this.requireIdle(); } catch(error) {
@@ -233,6 +241,7 @@ export class DecaidClient {
     this.connection.machineConnected=Boolean(machine);
     const key=machine ? (machine.id ?? machine.name ?? '') : null;
     if(key!==this.waterMachineKey){
+      this.snapshot.machineInfo=null;
       this.waterMachineKey=key;
       this.waterMachineRead=null;
       this.waterEpoch++;
@@ -261,7 +270,7 @@ export class DecaidClient {
     }
   }
   async refreshWaterMachine(){
-    if(this.closed || this.waterMachineKey===null || this.snapshot.waterMachine)return;
+    if(this.closed || this.waterMachineKey===null || (this.snapshot.waterMachine && this.snapshot.machineInfo))return;
     const read=this.waterMachineRead??={at:-Infinity,pending:false};
     const now=Date.now(), epoch=this.waterEpoch;
     if(read.pending || now-read.at<10000)return;
@@ -269,7 +278,9 @@ export class DecaidClient {
     read.pending=true;
     try {
       const info=await this.get('/machine/info');
-      if(this.closed || epoch!==this.waterEpoch || !info?.model)return;
+      if(this.closed || epoch!==this.waterEpoch || read!==this.waterMachineRead || !info)return;
+      this.snapshot.machineInfo=info;
+      if(!info.model){this.emit?.();return;}
       const refillKit=info.extra?.refillKit === true;
       this.snapshot.waterMachine={model:info.model,refillKit};
       this.emit?.();
@@ -342,9 +353,12 @@ export class DecaidClient {
       this.connection.errorKind='callback';
       this.callbackError=String(error?.message||error);
     };
+    let rollback=null;
     const emit=()=>{
-      this.connection.stale=!this.connection.machineConnected || Date.now()-this.lastMachineAt>5000;
-      this.connection.scaleStale=this.connection.scaleConnected && (!this.connection.scaleStreamConnected || Date.now()-this.lastScaleAt>5000);
+      const age=Date.now()-this.lastMachineAt;
+      this.connection.stale=!this.connection.machineConnected || age<0 || age>5000 ||
+        performance.now()-this.machineReceivedAt>5000 || this.clockUnconfirmed===true;
+      this.connection.scaleStale=this.connection.scaleConnected && (!this.connection.scaleStreamConnected || Date.now()<this.lastScaleAt || Date.now()-this.lastScaleAt>5000);
       // Consumer/render failures are not malformed JSON and must not prevent
       // the connection callback from receiving the actual transport state.
       let callbackFailed=false;
@@ -359,7 +373,10 @@ export class DecaidClient {
       const diagnostic=this.streamDiagnostics[path]??={messages:0,validMessages:0,rejectedMessages:0,parseErrors:0,reconnects:0,lastReceivedAt:0,lastValidAt:0};
       diagnostic.openedAt=Date.now();
       this.sockets.set(path,socket);
-      socket.onopen=()=>{if(this.closed||this.sockets.get(path)!==socket)return;diagnostic.openedAt=Date.now();if(path==='/machine/snapshot')this.connection.connected=true;
+      socket.onopen=()=>{if(this.closed||this.sockets.get(path)!==socket)return;diagnostic.openedAt=Date.now();if(path==='/machine/snapshot'){
+          this.connection.connected=true;
+          if(diagnostic.reconnects>0)this.refreshWaterMachine();
+        }
         if(path==='/machine/waterLevels' && diagnostic.reconnects>0 && this.waterMachineKey!==null && !this.snapshot.water)this.readWaterLevels();
         emit();};
       socket.onmessage=event=>{
@@ -381,7 +398,11 @@ export class DecaidClient {
       const disconnected=()=>{
         if(this.closed||this.sockets.get(path)!==socket)return;
         this.sockets.delete(path);
-        if(path==='/machine/snapshot')this.connection.connected=false;
+        if(path==='/machine/snapshot'){
+          this.connection.connected=false;
+          this.snapshot.machineInfo=null;
+          this.waterMachineRead=null;
+        }
         if(path==='/machine/waterLevels'){this.waterRequest++;this.snapshot.water=null;}
         if(path==='/scale/snapshot'){this.devicesRevision++;this.connection.scaleStreamConnected=false;this.snapshot.scale=null;this.lastScaleAt=0;}
         if(path==='/devices'){this.connection.deviceStreamConnected=false;this.snapshot.deviceConnectionStatus=null;this.snapshot.deviceError=null;}
@@ -421,9 +442,29 @@ export class DecaidClient {
       }
       // Compare host timestamps to host timestamps, never to the browser clock.
       // An open/reconnected socket replaying its cached frame is not new data.
-      if(this.lastMachineTimestamp!==null&&timestamp<=this.lastMachineTimestamp){
-        diagnostic.lastRejectedReason=timestamp===this.lastMachineTimestamp?'duplicate_timestamp':'out_of_order_timestamp';return false;
+      const received=performance.now();
+      // A delayed pre-reset frame must not restore the old clock or enable start.
+      const forwardJump=this.snapshot.clockEpoch && timestamp-this.lastMachineTimestamp>received-this.machineReceivedAt+1000;
+      if(forwardJump || (this.lastMachineTimestamp!==null&&timestamp<=this.lastMachineTimestamp)){
+        const duplicate=timestamp===this.lastMachineTimestamp;
+        diagnostic.lastRejectedReason=duplicate?'duplicate_timestamp':'out_of_order_timestamp';
+        if(duplicate){rollback=null;return false;}
+        // Require advancing samples over real elapsed time, not a burst of cached frames.
+        if(!rollback || timestamp<=rollback.last || received-rollback.at>6000){
+          rollback={first:timestamp,last:timestamp,at:received,count:1};
+          return false;
+        }
+        rollback.last=timestamp;
+        const span=received-rollback.at;
+        if(++rollback.count<3 || span<1000 || Math.abs(timestamp-rollback.first-span)>span*0.5)return false;
+        this.snapshot.clockEpoch=(this.snapshot.clockEpoch??0)+1;
+        this.snapshot.scale=null;this.lastScaleTimestamp=null;this.lastScaleAt=0;
+        this.clockUnconfirmed=true;
+      }else{
+        this.clockUnconfirmed=false;
       }
+      rollback=null;
+      this.machineReceivedAt=received;
       this.lastMachineTimestamp=timestamp;diagnostic.lastRejectedReason=null;
       this.snapshot.machine=s;this.lastMachineAt=Date.now();return true;
     });
@@ -443,7 +484,7 @@ export class DecaidClient {
         // of inter-stream delivery skew, never learn the clock from scale data.
         const hostNow=hasHostTime ? machineTime+Math.max(0,received-this.lastMachineAt) : received;
         if (!Number.isFinite(timestamp) ||
-            (hasHostTime && received-this.lastMachineAt>5000) ||
+            (hasHostTime && (received<this.lastMachineAt || received-this.lastMachineAt>5000)) ||
             timestamp > hostNow+(hasHostTime ? 1000 : 0) ||
             (accepted !== null && (timestamp < accepted ||
               (timestamp === accepted && !this.snapshot.scale)))) return false;
@@ -483,6 +524,7 @@ export class DecaidClient {
     this.closed=true;
     this.connection.deviceStreamConnected=false;this.snapshot.deviceConnectionStatus=null;this.snapshot.deviceError=null;
     this.connection.scaleStreamConnected=false;this.snapshot.scale=null;this.lastScaleAt=0;
+    this.snapshot.machineInfo=null;
     this.waterMachineKey=null;this.waterMachineRead=null;this.waterEpoch++;this.refillRead=null;
     this.snapshot.water=null;this.snapshot.waterMachine=null;
     this.devicesRevision++;this.devicesRequest++;

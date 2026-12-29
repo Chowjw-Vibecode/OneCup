@@ -1,4 +1,4 @@
-import {isUsageEnvironment} from './usage.js?v=0.2.49';
+import {isUsageEnvironment} from './usage.js?v=0.2.50';
 export const CUP_ENDPOINT='https://stats.zhouchenxing.com/usage-stats/api/v1/cup-events';
 const ROOT='/store/onecup-cup-outbox',RECEIPTS='/store/onecup-cup-receipts';
 const RECOVERY='/store/onecup-cup-recovery';

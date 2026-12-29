@@ -9,7 +9,7 @@ function fixture(options={}){
  const client={get:async path=>{calls.push(['get',path]);if(path==='/machine/state')return options.machineRead??{state:{state:'idle'}};skinReads++;if(options.readback&&skinReads>1) return options.readback();return{id:'this-cup',version:installed};},post:async(path,data)=>{calls.push(['post',path,data]);if(options.install)return options.install({context,client,payload:data,setInstalled:v=>installed=v});installed='0.2.29-rc.13';return{success:true};}};
  let owner=client;
  const storage=options.storage??{getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
- const updater=createSkinUpdater({currentVersion:options.currentVersion??'0.2.29-rc.12',getContext:()=>context,getClient:()=>owner,prepareInstall:options.prepareInstall??null,readReceipt:options.readReceipt??null,storage,events:null,now:()=>time,setTimer:(fn,delay)=>{const key=++id;tasks.set(key,{fn,at:time+delay});return key;},clearTimer:key=>tasks.delete(key),reload:()=>reloads++,onStatus:s=>statuses.push(s),fetchImpl:async(url,init)=>{checks++;calls.push(['fetch',url,init]);if(options.fetch)return options.fetch({url,context,setOwner:v=>owner=v});return{ok:true,json:async()=>[release('0.2.29-rc.13')]};}});
+ const updater=createSkinUpdater({currentVersion:options.currentVersion??'0.2.29-rc.12',getContext:()=>context,getClient:()=>owner,prepareInstall:options.prepareInstall??null,readReceipt:options.readReceipt??null,storage,events:null,elapsed:()=>time,now:()=>time,setTimer:(fn,delay)=>{const key=++id;tasks.set(key,{fn,at:time+delay});return key;},clearTimer:key=>tasks.delete(key),reload:()=>reloads++,onStatus:s=>statuses.push(s),fetchImpl:async(url,init)=>{checks++;calls.push(['fetch',url,init]);if(options.fetch)return options.fetch({url,context,setOwner:v=>owner=v});return{ok:true,json:async()=>[release('0.2.29-rc.13')]};}});
  async function advance(ms){const end=time+ms;let count=0;for(;;){const next=[...tasks].filter(([,t])=>t.at<=end).sort((a,b)=>a[1].at-b[1].at)[0];if(!next)break;if(++count>100)throw Error('timer loop');time=next[1].at;tasks.delete(next[0]);next[1].fn();await flush();}time=end;await flush();}
  return{updater,context,client,calls,statuses,values,advance,setInstalled:v=>installed=v,get reloads(){return reloads},get checks(){return checks},get tasks(){return tasks.size}};
 }
@@ -591,4 +591,29 @@ test('two legacy conflicts may reuse the same helper challenge but never the sam
  assert.equal(await a.updater.confirmLegacyIdle(),false);
  assert.equal(a.values.get(UPDATE_STORAGE_KEY),replacement);assert.equal(a.updater.status.blocked,true);
  a.updater.dispose();b.updater.dispose();
+});
+
+test('lost helper job requires explicit opt-out and fresh receipt and version before release',async()=>{
+ const {readPairedReceipt}=await import('../update-pairing.js');
+ const {waitAbove,...target}=legacyPending;
+ const values=new Map([[UPDATE_STORAGE_KEY,savedUpdate({...target,attempt:'lost'})]]);
+ let code='unknown_attempt';
+ const f=fixture({values,readReceipt:(context,id)=>readPairedReceipt(context,id,async url=>({url,status:404,ok:false,json:async()=>({code})}))});
+ f.updater.start();await f.advance(60000);
+ assert.equal(await f.updater.confirmLegacyIdle(),false);
+ f.updater.setEnabled(false);await f.advance(0);
+ assert.equal(f.updater.status.recoverable,true);
+ code='offline';assert.equal(await f.updater.confirmLegacyIdle(),false);
+ code='unknown_attempt';f.setInstalled(null);assert.equal(await f.updater.confirmLegacyIdle(),false);
+ f.setInstalled('0.2.47');assert.equal(await f.updater.confirmLegacyIdle(),true);
+ assert.equal(f.calls.some(([k])=>k==='post'),false);
+ f.updater.setEnabled(true);await f.advance(0);assert.ok(f.checks);f.updater.dispose();
+});
+
+test('native timeout remains blocked for an hour and never replays',async()=>{
+ const {waitAbove,...pending}=legacyPending;
+ const f=legacyFixture(pending);await f.advance(3600000);
+ assert.equal(await f.updater.confirmLegacyIdle(),false);
+ await f.advance(60000);assert.equal(await f.updater.confirmLegacyIdle(),true);
+ assert.equal(f.calls.some(([k])=>k==='post'),false);
 });
