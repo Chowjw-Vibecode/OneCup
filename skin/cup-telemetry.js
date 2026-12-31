@@ -1,4 +1,4 @@
-import {isUsageEnvironment} from './usage.js?v=0.2.50';
+import {isUsageEnvironment} from './usage.js?v=0.2.51';
 export const CUP_ENDPOINT='https://stats.zhouchenxing.com/usage-stats/api/v1/cup-events';
 const ROOT='/store/onecup-cup-outbox',RECEIPTS='/store/onecup-cup-receipts';
 const RECOVERY='/store/onecup-cup-recovery';
@@ -80,14 +80,16 @@ export function cupPayload(shot,{feedback=null,bean=null,info=null,machineInfo=n
  }));
 }
 async function optional(client,path){try{return await client.get(path)}catch(e){if(e.status===404)return null;throw e}}
-export function createCupReporter({isEnabled=()=>true,getContext,getClient,getInstallationId,getMetadata=()=>({}),fetchImpl=globalThis.fetch?.bind(globalThis),cryptoImpl=globalThis.crypto,now=()=>Date.now(),setTimer=setTimeout,clearTimer=clearTimeout,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),events=globalThis.window,pendingStorage,onError=()=>{}}){
+export function createCupReporter({isEnabled=()=>false,getContext,getClient,getInstallationId,getMetadata=()=>({}),fetchImpl=globalThis.fetch?.bind(globalThis),cryptoImpl=globalThis.crypto,now=()=>Date.now(),setTimer=setTimeout,clearTimer=clearTimeout,wait=ms=>new Promise(resolve=>setTimeout(resolve,ms)),events=globalThis.window,pendingStorage,onError=()=>{}}){
  let timer=null,active=false,busy=false,disposed=false;
  const volatileStores=new Map(),identities=new Map(),writing=new Set();
- let recoveryIssue=null,recoveryScanAt=0,recoverySource=null,deliveryIssue=null;
+ let recoveryIssue=null,recoveryScanAt=0,recoverySource=null,deliveryIssue=null,discarded=null;
  const memory=(key=pendingKey())=>{if(!volatileStores.has(key))volatileStores.set(key,new Map());return volatileStores.get(key)};
  const context=()=>{try{return getContext()}catch{return {}}};
- const allowed=()=>{const c=context();return isEnabled()&&isUsageEnvironment(c)&&Array.isArray(c.settings?.simulatedDevices)&&c.settings.simulatedDevices.length===0};
- const idle=()=>{const c=context();return allowed()&&c.connection?.connected===true&&c.connection.machineConnected===true&&c.connection.stale===false&&!c.busy&&['idle','schedidle','sleeping','needswater'].includes(c.machineState)};
+ const native=()=>{const c=context();return isUsageEnvironment(c)&&Array.isArray(c.settings?.simulatedDevices)&&c.settings.simulatedDevices.length===0};
+ const allowed=()=>isEnabled()&&native();
+ const settled=()=>{const c=context();return native()&&c.connection?.connected===true&&c.connection.machineConnected===true&&c.connection.stale===false&&!c.busy&&['idle','schedidle','sleeping','needswater'].includes(c.machineState)};
+ const idle=()=>isEnabled()&&settled();
  function schedule(delay=30000){if(timer!==null)clearTimer(timer);timer=null;if(active&&!disposed)timer=setTimer(()=>{timer=null;void flush()},delay)}
  async function queueEvent(shot,{type='shot_completed',feedback=null,bean=null,metadata=null,revision=null,occurred_at=null,installId=null,client=getClient()}={}){
   if(!allowed()||!client||client!==getClient()||!shot?.id||!['shot_completed','assessment_saved'].includes(type))return false;
@@ -107,7 +109,7 @@ export function createCupReporter({isEnabled=()=>true,getContext,getClient,getIn
   const path=`${ROOT}/${eventId}`;let entry=await optional(client,path);
   if(!entry){
    const occurred=occurred_at??new Date(now()).toISOString();
-   entry={event:{schema:1,event_id:eventId,install_id:id,product:'this_cup',shot_id:shot.id,event_type:type,occurred_at:occurred??new Date(now()).toISOString(),payload},next_at:0,attempts:0,last_error:null};
+   entry={consent:1,event:{schema:1,event_id:eventId,install_id:id,product:'this_cup',shot_id:shot.id,event_type:type,occurred_at:occurred??new Date(now()).toISOString(),payload},next_at:0,attempts:0,last_error:null};
    await client.post(path,entry);
    const saved=await client.get(path);if(stable(saved)!==stable(entry))throw Error('Cup outbox was not confirmed');
   }
@@ -125,7 +127,7 @@ export function createCupReporter({isEnabled=()=>true,getContext,getClient,getIn
   if(!allowed()||!shotId)return false;
   const key=(options.type??'shot_completed')+':'+shotId+(options.revision?':'+options.revision:'');
   const metadata=cleanSnapshot(options.metadata??getMetadata());
-  const marker={...(options.snapshot?{snapshot:options.snapshot,installId:options.installId}:{}),shot_id:shotId,type:options.type??'shot_completed',feedback:cleanSnapshot(options.feedback??null),bean:beanSnapshot(options.bean),metadata,revision:options.revision??null,occurred_at:options.occurred_at??new Date(now()).toISOString(),next_at:0};
+  const marker={consent:1,...(options.snapshot?{snapshot:options.snapshot,installId:options.installId}:{}),shot_id:shotId,type:options.type??'shot_completed',feedback:cleanSnapshot(options.feedback??null),bean:beanSnapshot(options.bean),metadata,revision:options.revision??null,occurred_at:options.occurred_at??new Date(now()).toISOString(),next_at:0};
   const storageKey=pendingKey();memory(storageKey).set(key,marker);
   const rows=pending(storageKey);rows[key]=marker;savePending(rows,storageKey);
   if(options.identityPromise){
@@ -177,8 +179,32 @@ export function createCupReporter({isEnabled=()=>true,getContext,getClient,getIn
   if(receipt?.event_id!==key)return false;
   await client.delete(path);return true;
  }
+ // Reporting is off: drop unsent copies. Decaid's own shot history, saved
+ // reviews and beans are separate records and are never touched here.
+ function discardMarkers(){
+  const storage=markerStorage(),keys=new Set([pendingKey(),...volatileStores.keys()]);
+  if(typeof storage.key==='function')for(let i=0;i<storage.length;i++){const key=storage.key(i);if(key?.startsWith('onecup.cup.pending.v1:'))keys.add(key)}
+  volatileStores.clear();identities.clear();
+  for(const key of keys)if(storage.getItem(key)!==null)storage.removeItem(key);
+ }
+ async function discard(){
+  if(!native())return;
+  try{discardMarkers()}catch(error){onError(error,{persisted:true,reason:'storage'})}
+  const client=getClient();
+  if(!client||discarded===client||!settled())return;
+  busy=true;
+  try{
+   for(const root of [ROOT,RECOVERY])for(const key of Object.keys(await optional(client,root+'?full=1')??{})){
+    if(isEnabled()||client!==getClient()||!settled())return;
+    await client.delete(`${root}/${key}`);
+   }
+   recoveryIssue=deliveryIssue=null;discarded=client;
+  }catch(error){onError(error,{persisted:true,reason:'storage'})}finally{busy=false}
+ }
  async function flush({force=false}={}){
+  if(active&&!disposed&&!busy&&!isEnabled()){await discard();schedule();return}
   if(!active||disposed||busy||!idle()){schedule();return}
+  discarded=null;
   const client=getClient(),storageKey=pendingKey();if(!client){schedule();return}busy=true;
   try{
    let markers={},markerStoreReadable=true;try{markers=pending(storageKey)}catch(error){markerStoreReadable=false;onError(error,{persisted:false})}
@@ -192,6 +218,7 @@ export function createCupReporter({isEnabled=()=>true,getContext,getClient,getIn
      recoveryIssue=null;recoveryScanAt=now()+RETRY;
      for(const [hash,row] of Object.entries(backup)){
       if(!/^[a-f0-9]{64}$/.test(hash)||!row?.marker?.shot_id||row.key!=='shot_completed:'+row.marker.shot_id)continue;
+      if(row.marker.consent!==1){await client.delete(RECOVERY+'/'+hash);continue}
       recovery.set(row.key,RECOVERY+'/'+hash);
       markers[row.key]??=row.marker;
       recoveryIssue??={shotId:row.marker.shot_id,reason:'history',backedUp:true};
@@ -202,6 +229,8 @@ export function createCupReporter({isEnabled=()=>true,getContext,getClient,getIn
     if(!idle()||client!==getClient())break;
     if(writing.has(JSON.stringify([storageKey,key]))||marker.next_at>now()&&!force||identities.get(JSON.stringify([storageKey,key]))?.pending)continue;
     const expected=stable(marker);
+    // Queued by a version that never asked. Do not send it after opt-in.
+    if(marker.consent!==1){if(markerStoreReadable)settleMarker(key,expected,null,storageKey);continue}
     try{
      let shot=marker.snapshot,previous;
      if(shot&&shot.id!==marker.shot_id)throw Error('Pending cup history mismatch');
@@ -261,6 +290,7 @@ export function createCupReporter({isEnabled=()=>true,getContext,getClient,getIn
     if(client!==getClient()||!idle())break;
     if(!entry?.event||entry.event.event_id!==key)continue;
     const path=`${ROOT}/${key}`;
+    if(entry.consent!==1){await client.delete(path);continue}
     // A receipt remains authoritative even if an older page resurrected a
     // queue row or its reservation would otherwise delay the next attempt.
     if(await clearDelivered(client,key,path))continue;

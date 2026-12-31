@@ -1,5 +1,5 @@
-import {validateEditorProfile} from './profile-editor.js?v=0.2.50';
-import {profileExecutionKey} from './client.js?v=0.2.50';
+import {validateEditorProfile} from './profile-editor.js?v=0.2.51';
+import {profileExecutionKey} from './client.js?v=0.2.51';
 export const CATALOG_BASE='https://raw.githubusercontent.com/decentespresso/decaid/main/assets/defaultProfiles/';
 export class OnlineProfileError extends Error {constructor(code){super(code);this.code=code;}}
 const fail=code=>{throw new OnlineProfileError(code);};

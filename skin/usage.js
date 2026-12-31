@@ -1,4 +1,5 @@
-// Anonymous country/region check-in. This module never uses DecaidClient.
+// Opt-in reporting preference and installation check-in. Off until the user
+// turns it on in Settings. This module never uses DecaidClient.
 export const USAGE_ENDPOINT = 'https://stats.zhouchenxing.com/usage-stats/api/v1/check-in';
 export const USAGE_STORAGE_KEY = 'thiscup.usage.v1';
 export const USAGE_COOKIE_NAME = 'thiscup_usage_v1';
@@ -18,8 +19,9 @@ const PREVIEW = /(?:^|[\/_.-])(?:scene|mock|preview|prototype|test|tests|验证)
 function storedState(raw) {
   const value = JSON.parse(raw);
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
-      Object.keys(value).some(key=>!['enabled','install_id','next_at','attempt_version','retry_at'].includes(key)) ||
+      Object.keys(value).some(key=>!['enabled','install_id','next_at','attempt_version','retry_at','consent'].includes(key)) ||
       !['enabled','install_id','next_at'].every(key=>Object.hasOwn(value,key)) ||
+      ('consent' in value && value.consent !== 1) ||
       ('retry_at' in value && (!Number.isFinite(value.retry_at) || value.retry_at < 0)) ||
       ('attempt_version' in value && value.attempt_version !== null && !validVersion(value.attempt_version)) ||
       typeof value.enabled !== 'boolean' ||
@@ -128,7 +130,7 @@ export function createUsageReporter({
 } = {}) {
   if (storage === undefined) storage = createUsageCookieStorage();
   const version = validVersion(currentVersion) ? currentVersion : null;
-  let state = {enabled:true, install_id:null, next_at:0};
+  let state = {enabled:false, install_id:null, next_at:0};
   let preferenceOverride = null;
   let hasStoredState = false;
   let timer = null, requestTimer = null, controller = null;
@@ -139,12 +141,15 @@ export function createUsageReporter({
       if (!isUsageEnvironment(context())) return false;
       const raw = storage.getItem(USAGE_STORAGE_KEY);
       if (raw === null && hasStoredState) return false;
-      const value = raw === null ? {enabled:true,install_id:null,next_at:0} : storedState(raw);
+      const value = raw === null ? {enabled:false,install_id:null,next_at:0} : storedState(raw);
       if (raw !== null) hasStoredState = true;
       state = {
-        enabled:preferenceOverride ?? value.enabled,
+        // Earlier versions stored enabled:true without asking. Only a choice
+        // made with the disclosed switch carries the consent marker.
+        enabled:preferenceOverride ?? (value.enabled && value.consent === 1),
         install_id:value.install_id,
         next_at:value.next_at,
+        ...('consent' in value ? {consent:value.consent} : {}),
         ...('attempt_version' in value ? {attempt_version:value.attempt_version} : {}),
         ...('retry_at' in value ? {retry_at:value.retry_at} : {}),
       };
@@ -268,9 +273,17 @@ export function createUsageReporter({
   }
   function setEnabled(enabled) {
     const readable=read();
-    state.enabled = enabled === true;
-    preferenceOverride = state.enabled;
-    if (readable && persist()) preferenceOverride = null;
+    if (enabled === true) {
+      // Fail closed: an opt-in that cannot be saved does not start reporting.
+      const previous={state,preferenceOverride};
+      state={...state,enabled:true,consent:1};
+      if (readable && persist()) preferenceOverride = null;
+      else ({state,preferenceOverride}=previous);
+    } else {
+      state.enabled = false;
+      preferenceOverride = false;
+      if (readable && persist()) preferenceOverride = null;
+    }
     if (!state.enabled) { cancelTimer(); cancelRequest(); }
     else refresh();
     return state.enabled;

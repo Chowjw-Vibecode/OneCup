@@ -25,7 +25,7 @@ const origin = process.env.ONECUP_TEST_ORIGIN || 'http://localhost:18999';
           assert(source.includes('createUsageReporter as createUsageReporterActual'), 'Settings test could not wrap the usage reporter import');
           source += `
             function createUsageReporter(options) {
-              const previous = {enabled:false,install_id:'a'.repeat(32),next_at:99000000,attempt_version:'${version}',retry_at:1900000};
+              const previous = {enabled:true,install_id:'a'.repeat(32),next_at:99000000,attempt_version:'${version}',retry_at:1900000};
               const test = window.settingsTest = {saved:JSON.stringify(previous),requests:0};
               const reporter = createUsageReporterActual({...options,
                 getContext:()=>({pageUrl:location.href,apiUrl:'http://localhost:8080',host:{app:'decent.app',platform:'android'},settings:{simulatedDevices:[]},connection:{connected:true,machineConnected:true,stale:false},machineState:'idle',busy:false}),
@@ -52,12 +52,15 @@ const origin = process.env.ONECUP_TEST_ORIGIN || 'http://localhost:18999';
             thisCup.render();
           }, {theme,language});
           await page.locator('#settingsButton').click();
+          await page.evaluate(language=>{thisCup.state.language=language==='zh'?'en':'zh'},language);
+          await page.locator('#settingsLanguage').click();
           await page.evaluate(() => document.fonts.ready);
           const reporting = await page.evaluate(() => ({enabled:settingsTest.reporter.enabled,saved:JSON.parse(settingsTest.saved),requests:settingsTest.requests}));
-          assert.deepEqual(reporting,{enabled:false,saved:{enabled:false,install_id:'a'.repeat(32),next_at:99000000,attempt_version:version,retry_at:1900000},requests:0});
-          assert.equal(await page.locator('#settingsDialog [role=switch]').count(),2);
-          assert.equal(await page.locator('#usageEnabled,#usageTitle,#usageHelp,#usageStatus').count(),0);
-          assert.doesNotMatch(await page.locator('#settingsDialog').innerText(),/匿名|地区统计|anonymous|country.*statistics/i);
+          assert.deepEqual(reporting,{enabled:false,saved:{enabled:true,install_id:'a'.repeat(32),next_at:99000000,attempt_version:version,retry_at:1900000},requests:0});
+          assert.equal(await page.locator('#settingsDialog [role=switch]').count(),3);
+          const disclosure=await page.locator('section.display-settings:has(#usageEnabled)').innerText();
+          assert(disclosure.includes('stats.zhouchenxing.com'));
+          assert.match(disclosure,language==='zh'?/默认关闭[\s\S]*IP 地址[\s\S]*保存 12 个月/:/Off by default[\s\S]*IP address[\s\S]*kept for 12 months/);
           assert.equal(await page.locator('#skinCurrentVersion').innerText(),`OneCup · ${language==='zh'?'当前版本':'Current version'} ${version}`);
         }
         async function state(id, enabled) {
@@ -84,6 +87,11 @@ const origin = process.env.ONECUP_TEST_ORIGIN || 'http://localhost:18999';
         await toggle('chinaMirrorEnabled');await state('chinaMirrorEnabled',true);
         await open(true);await state('skinUpdateEnabled',true);await state('chinaMirrorEnabled',true);
         await toggle('skinUpdateEnabled');await state('skinUpdateEnabled',false);await state('chinaMirrorEnabled',true);
+        await state('usageEnabled',false);await toggle('usageEnabled');await state('usageEnabled',true);
+        assert.equal(await page.evaluate(()=>JSON.parse(settingsTest.saved).consent),1);
+        if (language==='zh'||width===1340) await page.locator('section.display-settings:has(#usageEnabled)').screenshot({path:`/tmp/onecup-usage-${width}-${theme}-${language}.png`,animations:'disabled'});
+        await toggle('usageEnabled');await state('usageEnabled',false);
+        assert.equal(await page.evaluate(()=>JSON.parse(settingsTest.saved).enabled),false);
         await toggle('skinUpdateEnabled');await toggle('chinaMirrorEnabled');
         await open(true);await state('skinUpdateEnabled',true);await state('chinaMirrorEnabled',false);
         if (width===1340) {

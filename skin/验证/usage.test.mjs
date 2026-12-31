@@ -58,6 +58,7 @@ function fixture(options={}) {
       return options.fetch ? options.fetch(url,init) : Promise.resolve({ok:true,json:async()=>({accepted:true,next_check_in_after_s:604800})});
     },
   });
+  if(options.optIn)assert.equal(reporter.setEnabled(true),true);
   return {reporter,time,values,events,state,calls,get generated(){return generated;},stored:()=>JSON.parse(storage.getItem(USAGE_STORAGE_KEY))};
 }
 
@@ -85,8 +86,8 @@ test('ordinary browsers, scene/mock URLs, verification paths and remote API orig
 });
 
 test('first check-in waits 60 seconds, persists a cryptographic ID, sends only two fields, then waits 7 days',async()=>{
-  const f=fixture();f.reporter.start();
-  await f.time.advance(59_999);assert.equal(f.calls.length,0);assert.equal(f.values.size,0);
+  const f=fixture({optIn:true});f.reporter.start();
+  await f.time.advance(59_999);assert.equal(f.calls.length,0);assert.equal(f.stored().install_id,null);
   await f.time.advance(1);assert.equal(f.calls.length,1);
   const {url,init}=f.calls[0],body=JSON.parse(init.body);
   assert.equal(url,'https://stats.zhouchenxing.com/usage-stats/api/v1/check-in');assert.equal(init.method,'POST');
@@ -101,7 +102,7 @@ test('first check-in waits 60 seconds, persists a cryptographic ID, sends only t
 });
 
 test('a due check-in waits for fresh real idle/sleeping state; activity and simulations do not send',async()=>{
-  const f=fixture();f.state.machineState='espresso';f.reporter.start();
+  const f=fixture({optIn:true});f.state.machineState='espresso';f.reporter.start();
   await f.time.advance(60_000);assert.equal(f.calls.length,0);
   for(const state of ['steam','hotwater','heating','preheating','needswater','error','']) {
     f.state.machineState=state;await f.time.advance(30_000);assert.equal(f.calls.length,0,state);
@@ -125,7 +126,7 @@ for(const [name,fetch] of [
   ['invalid JSON',async()=>({ok:true,json:async()=>{throw Error('bad json');}})],
   ['negative acknowledgement',async()=>({ok:true,json:async()=>({accepted:false})})],
 ]) test(`${name} is silent and retries after fifteen minutes, not each page load`,async()=>{
-  const f=fixture({fetch});f.reporter.start();await f.time.advance(60_000);
+  const f=fixture({optIn:true,fetch});f.reporter.start();await f.time.advance(60_000);
   assert.equal(f.calls.length,1);assert.equal(f.stored().next_at,f.time.now()+RETRY);
   f.reporter.dispose();
   const g=fixture({fetch,time:f.time,values:f.values});g.reporter.start();
@@ -144,8 +145,8 @@ test('storage errors, failed read-back and missing cryptographic randomness neve
   const g=fixture({crypto:{getRandomValues(){throw Error('unavailable');}}});g.reporter.start();await g.time.advance(60_000);assert.equal(g.calls.length,0);g.reporter.dispose();
 });
 
-test('default-on can be disabled before startup, survives reload, and enabling later resumes only when eligible',async()=>{
-  const f=fixture();assert.equal(f.reporter.enabled,true);f.reporter.setEnabled(false);f.reporter.start();
+test('default-off sends nothing, survives reload, and enabling later resumes only when eligible',async()=>{
+  const f=fixture();assert.equal(f.reporter.enabled,false);f.reporter.setEnabled(false);f.reporter.start();
   await f.time.advance(60_000);assert.equal(f.calls.length,0);assert.equal(f.stored().enabled,false);f.reporter.dispose();
   const g=fixture({time:f.time,values:f.values});assert.equal(g.reporter.enabled,false);g.reporter.start();
   await g.time.advance(60_000);assert.equal(g.calls.length,0);
@@ -155,7 +156,7 @@ test('default-on can be disabled before startup, survives reload, and enabling l
 
 test('opting out aborts an in-flight POST, cancels timers, and a late acceptance cannot restore reporting',async()=>{
   let resolve;
-  const f=fixture({fetch:()=>new Promise(yes=>{resolve=yes;})});f.reporter.start();await f.time.advance(60_000);
+  const f=fixture({optIn:true,fetch:()=>new Promise(yes=>{resolve=yes;})});f.reporter.start();await f.time.advance(60_000);
   assert.equal(f.calls.length,1);const signal=f.calls[0].init.signal;
   f.reporter.setEnabled(false);assert.equal(signal.aborted,true);assert.equal(f.time.pending,0);
   resolve({ok:true,json:async()=>({accepted:true})});await flush();
@@ -164,13 +165,13 @@ test('opting out aborts an in-flight POST, cancels timers, and a late acceptance
 
 test('closing remains effective in this page when preference persistence fails',async()=>{
   const values=new Map(),storage={getItem:key=>values.get(key)??null,setItem:(key,value)=>values.set(key,value)};
-  const f=fixture({values,storage});f.reporter.start();await f.time.advance(60_000);
+  const f=fixture({optIn:true,values,storage});f.reporter.start();await f.time.advance(60_000);
   storage.setItem=()=>{throw Error('quota');};f.reporter.setEnabled(false);f.reporter.refresh();
   assert.equal(f.reporter.enabled,false);await f.time.advance(WEEK+DAY);assert.equal(f.calls.length,1);f.reporter.dispose();
 });
 
 test('pagehide cancels pending work; persisted pageshow rearms the 60-second startup delay',async()=>{
-  const f=fixture();f.reporter.start();await f.time.advance(30_000);f.events.emit('pagehide');
+  const f=fixture({optIn:true});f.reporter.start();await f.time.advance(30_000);f.events.emit('pagehide');
   assert.equal(f.time.pending,0);await f.time.advance(90_000);assert.equal(f.calls.length,0);
   f.events.emit('pageshow',{persisted:false});await f.time.advance(60_000);assert.equal(f.calls.length,0);
   f.events.emit('pageshow',{persisted:true});await f.time.advance(59_999);assert.equal(f.calls.length,0);
@@ -178,13 +179,13 @@ test('pagehide cancels pending work; persisted pageshow rearms the 60-second sta
 });
 
 test('pagehide aborts a request without keepalive or background delivery',async()=>{
-  const f=fixture({fetch:()=>new Promise(()=>{})});f.reporter.start();await f.time.advance(60_000);
+  const f=fixture({optIn:true,fetch:()=>new Promise(()=>{})});f.reporter.start();await f.time.advance(60_000);
   f.events.emit('pagehide');await flush();assert.equal(f.calls[0].init.signal.aborted,true);
   assert.equal(f.calls[0].init.keepalive,undefined);assert.equal(f.time.pending,0);f.reporter.dispose();
 });
 
 test('four-second timeout also handles a transport that never settles after abort',async()=>{
-  const f=fixture({fetch:()=>new Promise(()=>{})});f.reporter.start();await f.time.advance(60_000);
+  const f=fixture({optIn:true,fetch:()=>new Promise(()=>{})});f.reporter.start();await f.time.advance(60_000);
   await f.time.advance(3_999);assert.equal(f.calls[0].init.signal.aborted,false);
   await f.time.advance(1);assert.equal(f.calls[0].init.signal.aborted,true);assert.equal(f.stored().next_at,f.time.now()+RETRY);
   await f.time.advance(RETRY-1);assert.equal(f.calls.length,1);
@@ -192,7 +193,7 @@ test('four-second timeout also handles a transport that never settles after abor
 });
 
 test('an opt-out from shared storage cancels this page too',async()=>{
-  const f=fixture({fetch:()=>new Promise(()=>{})});f.reporter.start();await f.time.advance(60_000);
+  const f=fixture({optIn:true,fetch:()=>new Promise(()=>{})});f.reporter.start();await f.time.advance(60_000);
   f.values.set(USAGE_STORAGE_KEY,JSON.stringify({...f.stored(),enabled:false}));
   f.events.emit('storage',{key:USAGE_STORAGE_KEY});await flush();
   assert.equal(f.reporter.enabled,false);assert.equal(f.calls[0].init.signal.aborted,true);assert.equal(f.time.pending,0);f.reporter.dispose();
@@ -205,7 +206,7 @@ test('preview contexts never schedule a request or create storage; context excep
 });
 
 test('successful check-in never accepts a shorter server-suggested interval',async()=>{
-  const f=fixture({fetch:async()=>({ok:true,json:async()=>({accepted:true,next_check_in_after_s:1})})});
+  const f=fixture({optIn:true,fetch:async()=>({ok:true,json:async()=>({accepted:true,next_check_in_after_s:1})})});
   f.reporter.start();await f.time.advance(60_000);assert.equal(f.stored().next_at,f.time.now()+WEEK);f.reporter.dispose();
 });
 
@@ -224,9 +225,9 @@ function cookieJar() {
 }
 
 test('cookie identity and seven-day schedule survive a different native skin port',async()=>{
-  const jar=cookieJar(),f=fixture({storage:jar.storage()});
+  const jar=cookieJar(),f=fixture({optIn:true,storage:jar.storage()});
   f.reporter.start();await f.time.advance(60_000);const first=f.stored();f.reporter.dispose();
-  assert.equal(jar.writes.length,2);
+  assert.equal(jar.writes.length,3);
   assert(jar.writes.every(raw=>raw.includes('; Path=/; SameSite=Lax; Max-Age=31536000')&&!raw.includes('Domain=')));
   const context={...realContext(),pageUrl:'http://localhost:26888/'};
   const g=fixture({time:f.time,context,storage:jar.storage(26888)});g.reporter.start();
@@ -237,7 +238,7 @@ test('cookie identity and seven-day schedule survive a different native skin por
 
 test('cookie opt-out survives another port and overrides stale enabled localStorage',async()=>{
   const jar=cookieJar(),f=fixture({storage:jar.storage()});f.reporter.setEnabled(false);f.reporter.dispose();
-  const stale=new Map([[USAGE_STORAGE_KEY,JSON.stringify({enabled:true,install_id:'a'.repeat(32),next_at:0})]]);
+  const stale=new Map([[USAGE_STORAGE_KEY,JSON.stringify({enabled:true,consent:1,install_id:'a'.repeat(32),next_at:0})]]);
   const g=fixture({storage:jar.storage(26888,stale)});
   assert.equal(g.reporter.enabled,false);g.reporter.start();await g.time.advance(WEEK);
   assert.equal(g.calls.length,0);assert.equal(g.generated,0);assert.equal(g.stored().enabled,false);g.reporter.dispose();
@@ -249,7 +250,7 @@ test('a valid legacy state migrates once, preserving the ID, due time and disabl
   const storage=jar.storage(25123,legacy);
   assert.deepEqual(JSON.parse(storage.getItem(USAGE_STORAGE_KEY)),prior);
   assert.equal(legacy.has(USAGE_STORAGE_KEY),false);assert.equal(jar.writes.length,1);
-  legacy.set(USAGE_STORAGE_KEY,JSON.stringify({...prior,enabled:true,install_id:'b'.repeat(32),next_at:0}));
+  legacy.set(USAGE_STORAGE_KEY,JSON.stringify({...prior,enabled:true,consent:1,install_id:'b'.repeat(32),next_at:0}));
   assert.deepEqual(JSON.parse(storage.getItem(USAGE_STORAGE_KEY)),prior);
   const f=fixture({storage:jar.storage(26777,legacy)});assert.equal(f.reporter.enabled,false);
   f.reporter.start();await f.time.advance(WEEK);assert.equal(f.calls.length,0);assert.equal(jar.writes.length,1);f.reporter.dispose();
@@ -268,7 +269,7 @@ test('blocked cookies and failed migration read-back never send or regenerate ID
 
 test('a disappeared or corrupt cookie never causes a new installation in the running page',async()=>{
   for(const damage of ['clear','corrupt']){
-    const jar=cookieJar(),f=fixture({storage:jar.storage()});f.reporter.start();await f.time.advance(60_000);
+    const jar=cookieJar(),f=fixture({optIn:true,storage:jar.storage()});f.reporter.start();await f.time.advance(60_000);
     assert.equal(f.calls.length,1);assert.equal(f.generated,1);jar[damage]();
     f.reporter.refresh();await f.time.advance(WEEK+2*DAY);
     assert.equal(f.calls.length,1);assert.equal(f.generated,1);f.reporter.dispose();
@@ -276,14 +277,14 @@ test('a disappeared or corrupt cookie never causes a new installation in the run
 });
 
 test('failed cookie preference persistence stops this page and cannot restart reporting',async()=>{
-  const jar=cookieJar(),f=fixture({storage:jar.storage()});f.reporter.start();await f.time.advance(60_000);
+  const jar=cookieJar(),f=fixture({optIn:true,storage:jar.storage()});f.reporter.start();await f.time.advance(60_000);
   jar.writable=false;f.reporter.setEnabled(false);f.reporter.refresh();
   assert.equal(f.reporter.enabled,false);await f.time.advance(WEEK+DAY);assert.equal(f.calls.length,1);
   f.reporter.setEnabled(true);await f.time.advance(WEEK);assert.equal(f.calls.length,1);f.reporter.dispose();
 });
 
 test('invalid legacy preferences and unreadable cookies are not replaced with a fresh identity',async()=>{
-  for(const previous of ['{',JSON.stringify({enabled:false}),JSON.stringify({enabled:'false',install_id:null,next_at:0}),JSON.stringify({enabled:true,install_id:['a'.repeat(32)],next_at:0})]){
+  for(const previous of ['{',JSON.stringify({enabled:false}),JSON.stringify({enabled:'false',install_id:null,next_at:0}),JSON.stringify({enabled:true,consent:1,install_id:['a'.repeat(32)],next_at:0})]){
     const jar=cookieJar(),legacy=new Map([[USAGE_STORAGE_KEY,previous]]),f=fixture({storage:jar.storage(25123,legacy)});
     f.reporter.start();await f.time.advance(60_000+DAY);assert.equal(f.calls.length,0);assert.equal(f.generated,0);assert.equal(jar.writes.length,0);f.reporter.dispose();
   }
@@ -293,7 +294,7 @@ test('invalid legacy preferences and unreadable cookies are not replaced with a 
 
 
 test('unsaved opt-out exposes persistence failure and warns through reload boundary',()=>{
-  const values=new Map([[USAGE_STORAGE_KEY,JSON.stringify({enabled:true,install_id:'a'.repeat(32),next_at:0})]]);
+  const values=new Map([[USAGE_STORAGE_KEY,JSON.stringify({enabled:true,consent:1,install_id:'a'.repeat(32),next_at:0})]]);
   let blocked=true;
   const storage={getItem:key=>{if(blocked)throw Error('blocked');return values.get(key)??null;},setItem:(key,value)=>{if(blocked)throw Error('blocked');values.set(key,value);}};
   const f=fixture({storage});
@@ -322,7 +323,7 @@ test('real cookie adapter stays unavailable until page reopen and opt-out then p
 
 
 test('version upgrade reports the same installation once before the previous weekly interval',async()=>{
-  const f=fixture({version:'0.2.31'});f.reporter.start();await f.time.advance(60_000);
+  const f=fixture({optIn:true,version:'0.2.31'});f.reporter.start();await f.time.advance(60_000);
   const prior=f.stored();assert.equal(JSON.parse(f.calls[0].init.body).version,'0.2.31');f.reporter.dispose();
   const g=fixture({version:'0.2.32',time:f.time,values:f.values});g.reporter.start();
   await g.time.advance(59_999);assert.equal(g.calls.length,0);await g.time.advance(1);
@@ -332,7 +333,7 @@ test('version upgrade reports the same installation once before the previous wee
   await h.time.advance(60_000);assert.equal(h.calls.length,0);h.reporter.dispose();
 });
 test('legacy weekly schedule receives one version report; failed version report retains bounded backoff across reload',async()=>{
-  const values=new Map([[USAGE_STORAGE_KEY,JSON.stringify({enabled:true,install_id:'a'.repeat(32),next_at:99_000_000})]]);
+  const values=new Map([[USAGE_STORAGE_KEY,JSON.stringify({enabled:true,consent:1,install_id:'a'.repeat(32),next_at:99_000_000})]]);
   const f=fixture({version:'0.2.32',values,fetch:()=>Promise.reject(Error('offline'))});f.reporter.start();await f.time.advance(60_000);
   assert.equal(f.calls.length,1);assert.equal(f.generated,0);assert.equal(f.stored().attempt_version,'0.2.32');f.reporter.dispose();
   const g=fixture({version:'0.2.32',values,time:f.time});g.reporter.start();await g.time.advance(RETRY-1);assert.equal(g.calls.length,0);
@@ -346,7 +347,7 @@ test('version migration preserves cookie identity and disabled preference',async
 
 
 test('failed version report reserves one shared retry interval across older and newer pages',async()=>{
-  const values=new Map([[USAGE_STORAGE_KEY,JSON.stringify({enabled:true,install_id:'a'.repeat(32),next_at:90000000,attempt_version:'0.2.30'})]]);
+  const values=new Map([[USAGE_STORAGE_KEY,JSON.stringify({enabled:true,consent:1,install_id:'a'.repeat(32),next_at:90000000,attempt_version:'0.2.30'})]]);
   const time=clock(),newer=fixture({version:'0.2.31',values,time,fetch:()=>Promise.reject(Error('offline'))});
   newer.reporter.start();await time.advance(60_000);assert.equal(newer.calls.length,1);
   const older=fixture({version:'0.2.30',values,time});older.reporter.start();await time.advance(60_000);
@@ -357,7 +358,7 @@ test('failed version report reserves one shared retry interval across older and 
   for(const f of [older,newer,newest])f.reporter.dispose();
 });
 test('in-flight version report cannot be duplicated by another version; opt-out wins across versions',async()=>{
-  const values=new Map(),time=clock(),first=fixture({version:'0.2.30',values,time,fetch:()=>new Promise(()=>{})});
+  const values=new Map(),time=clock(),first=fixture({optIn:true,version:'0.2.30',values,time,fetch:()=>new Promise(()=>{})});
   first.reporter.start();await time.advance(60_000);
   const second=fixture({version:'0.2.31',values,time});second.reporter.start();await time.advance(60_000);
   assert.equal(first.calls.length,1);assert.equal(second.calls.length,0);
@@ -369,7 +370,7 @@ test('in-flight version report cannot be duplicated by another version; opt-out 
 
 test('upgrading a prior one-day failure shortens the reservation once without replacing its ID',async()=>{
   const time=clock(),id='a'.repeat(32),deadline=time.now()+DAY;
-  const values=new Map([[USAGE_STORAGE_KEY,JSON.stringify({enabled:true,install_id:id,next_at:deadline,retry_at:deadline,attempt_version:'0.2.38'})]]);
+  const values=new Map([[USAGE_STORAGE_KEY,JSON.stringify({enabled:true,consent:1,install_id:id,next_at:deadline,retry_at:deadline,attempt_version:'0.2.38'})]]);
   const f=fixture({time,values,version:'0.2.39'});f.reporter.start();
   assert.equal(f.stored().retry_at,time.now()+RETRY);
   await time.advance(60_000);f.reporter.dispose();
@@ -380,7 +381,7 @@ test('upgrading a prior one-day failure shortens the reservation once without re
 });
 
 test('cup events obtain the existing persistent installation identity without a second identity',async()=>{
- const f=fixture({version:'0.2.39'});const id=f.reporter.getInstallationId();assert.match(id,/^[a-f0-9]{32}$/);assert.equal(f.generated,1);assert.equal(f.reporter.getInstallationId(),id);assert.equal(f.generated,1);
+ const f=fixture({optIn:true,version:'0.2.39'});const id=f.reporter.getInstallationId();assert.match(id,/^[a-f0-9]{32}$/);assert.equal(f.generated,1);assert.equal(f.reporter.getInstallationId(),id);assert.equal(f.generated,1);
  f.reporter.start();await f.time.advance(60_000);assert.equal(JSON.parse(f.calls[0].init.body).install_id,id);assert.equal(f.generated,1);f.reporter.dispose();
 });
 
@@ -393,4 +394,26 @@ test('startup preserves a stored opt-out without creating an ID or checking in',
  assert.equal(f.generated,0);assert.equal(f.calls.length,0);
  assert.deepEqual(f.stored(),saved);
  f.reporter.dispose();
+});
+
+test('a fresh install never reports, creates an ID or writes storage without opt-in',async()=>{
+ const f=fixture({version:'0.2.51'});f.reporter.start();await f.time.advance(WEEK+DAY);
+ assert.equal(f.reporter.enabled,false);assert.equal(f.reporter.getInstallationId(),null);
+ assert.equal(f.calls.length,0);assert.equal(f.generated,0);assert.equal(f.values.size,0);f.reporter.dispose();
+});
+
+test('enabled state saved by older versions is not consent; an explicit opt-in persists and can be revoked',async()=>{
+ const id='a'.repeat(32),values=new Map([[USAGE_STORAGE_KEY,JSON.stringify({enabled:true,install_id:id,next_at:0,attempt_version:'0.2.50',retry_at:0})]]);
+ const f=fixture({values,version:'0.2.51'});f.reporter.start();await f.time.advance(WEEK);
+ assert.equal(f.reporter.enabled,false);assert.equal(f.reporter.getInstallationId(),null);assert.equal(f.calls.length,0);
+ assert.equal(f.reporter.setEnabled(true),true);await f.time.advance(0);assert.equal(f.calls.length,1);f.reporter.dispose();
+ const g=fixture({values,version:'0.2.51',time:f.time});assert.equal(g.reporter.enabled,true);
+ g.reporter.setEnabled(false);g.reporter.dispose();
+ const h=fixture({values,version:'0.2.51',time:f.time});assert.equal(h.reporter.enabled,false);h.reporter.dispose();
+});
+
+test('an opt-in which cannot be saved stays off',async()=>{
+ const f=fixture({storage:{getItem:()=>null,setItem(){throw Error('quota');}}});f.reporter.start();
+ assert.equal(f.reporter.setEnabled(true),false);assert.equal(f.reporter.enabled,false);
+ await f.time.advance(WEEK);assert.equal(f.calls.length,0);f.reporter.dispose();
 });

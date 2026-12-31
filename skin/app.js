@@ -1,22 +1,22 @@
-import {registerWaterStatus,updateWaterStatus} from "./water-status.js?v=0.2.50";
-import {mountProfileLibrary,libraryHistoryIdentity} from "./profile-library.js?v=0.2.50";
-import {isPreparation,isProfileSample,shotMeasurements,collapseProgress} from "./brew-timeline.js?v=0.2.50";
-import {stageLabel} from "./stage-labels.js?v=0.2.50";
-import {pendingInventoryIds,pendingInventoryCursor,rememberInventoryAttempt,rememberInventoryShot,forgetInventoryShot} from "./inventory-pending.js?v=0.2.50";
-import {consumeSavedShot} from "./shot-inventory.js?v=0.2.50";
-import {telemetryPath} from "./chart-path.js?v=0.2.50";
-import {setGroupHeadHint} from "./ghc-icons.js?v=0.2.50";
-import {mountProfileIntro} from "./profile-intro.js?v=0.2.50";
-import {mountOnlineProfiles} from "./online-profiles.js?v=0.2.50";
-import {mountCeramic} from "./ceramic-ui.js?v=0.2.50";
-import {paintGauge,gaugeSpec} from "./instruments.js?v=0.2.50";
-import { DecaidClient, selectedProfileContext, profileExecutionKey, resolveProfileIdentity, rebaseWorkflowDraft } from "./client.js?v=0.2.50";
-import { createDisplayManager, DEFAULT_DISPLAY_PREFERENCES } from "./display.js?v=0.2.50";
-import {copyPairingPublicKey,preparePairedInstall,readPairedReceipt} from "./update-pairing.js?v=0.2.50";
-import { createSkinUpdater } from "./update.js?v=0.2.50";
-import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.50';
-import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.50";
-import { observeScrollFade, updateScrollFade } from "./scroll-fade.js?v=0.2.50";
+import {registerWaterStatus,updateWaterStatus} from "./water-status.js?v=0.2.51";
+import {mountProfileLibrary,libraryHistoryIdentity} from "./profile-library.js?v=0.2.51";
+import {isPreparation,isProfileSample,shotMeasurements,collapseProgress} from "./brew-timeline.js?v=0.2.51";
+import {stageLabel} from "./stage-labels.js?v=0.2.51";
+import {pendingInventoryIds,pendingInventoryCursor,rememberInventoryAttempt,rememberInventoryShot,forgetInventoryShot} from "./inventory-pending.js?v=0.2.51";
+import {consumeSavedShot} from "./shot-inventory.js?v=0.2.51";
+import {telemetryPath} from "./chart-path.js?v=0.2.51";
+import {setGroupHeadHint} from "./ghc-icons.js?v=0.2.51";
+import {mountProfileIntro} from "./profile-intro.js?v=0.2.51";
+import {mountOnlineProfiles} from "./online-profiles.js?v=0.2.51";
+import {mountCeramic} from "./ceramic-ui.js?v=0.2.51";
+import {paintGauge,gaugeSpec} from "./instruments.js?v=0.2.51";
+import { DecaidClient, selectedProfileContext, profileExecutionKey, resolveProfileIdentity, rebaseWorkflowDraft } from "./client.js?v=0.2.51";
+import { createDisplayManager, DEFAULT_DISPLAY_PREFERENCES } from "./display.js?v=0.2.51";
+import {copyPairingPublicKey,preparePairedInstall,readPairedReceipt} from "./update-pairing.js?v=0.2.51";
+import { createSkinUpdater } from "./update.js?v=0.2.51";
+import {createCupReporter,beanSnapshot,machineIdentity} from './cup-telemetry.js?v=0.2.51';
+import { createUsageReporter, isUsageEnvironment } from "./usage.js?v=0.2.51";
+import { observeScrollFade, updateScrollFade } from "./scroll-fade.js?v=0.2.51";
 
 const $ = (id) => document.getElementById(id);
 const clone = (x) => (x == null ? x : JSON.parse(JSON.stringify(x)));
@@ -69,7 +69,7 @@ let cupPersistenceWarningAt=0;
 let skinUpdater;
 registerWaterStatus();
 
-const SKIN_VERSION = "0.2.50";
+const SKIN_VERSION = "0.2.51";
 const s = {
   language: store.get("language", "zh"),
   theme: store.get("theme", "light"),
@@ -176,6 +176,12 @@ const strings = {
     currentSkinVersion: "当前版本",
     updateTitle: "自动更新皮肤",
     updateHelp: "默认关闭。开启后每小时检查，空闲且无未保存修改时安装。配对助手仅支持正式版之间的升级。也可随时点「检查更新」。更新保留方案、豆仓、记录和偏好。",
+    usageTitle: "分享制作数据",
+    usageHelp: "默认关闭，关闭不影响任何功能。开启后，每做完一杯，以及每次保存评价时，会把这一杯的数据发送给 OneCup 作者，用于统计和曲线研究；另外每周登记一次安装编号和版本。",
+    usageWhat: "发送内容：配方与萃取曲线、粉量液重、豆子资料、口感评分与笔记、机型与软件版本、时区，以及由序列号生成的固定机器编号和随机安装编号。请勿在笔记中填写个人信息。",
+    usageWhere: "发送到：stats.zhouchenxing.com（作者自管服务器）。服务器同时记录 IP 地址和据此估算的省市。每条数据保存 12 个月，到期自动删除。",
+    usageOff: "可随时关闭。关闭后不再发送，本机尚未发出的数据会删除；已发送的数据会在服务器上保存到期满。",
+    usageUnsaved: "此选择未能保存。请在平板的 Decaid 中打开 OneCup 后重试。",
     chinaMirrorTitle: "China 镜像服务器",
     chinaMirrorHelp: "默认开启，优先使用 Gitee 国内镜像，连接失败时自动改用 GitHub。",
     chinaMirrorUnsaved: "此线路选择未能保存，请检查本地存储。",
@@ -394,6 +400,12 @@ const strings = {
     currentSkinVersion: "Current version",
     updateTitle: "Automatic skin updates",
     updateHelp: "Off by default. Checks hourly and installs while idle with no unsaved edits. The paired helper only updates stable releases to stable releases. You can check manually at any time. Updates keep profiles, beans, shots and preferences.",
+    usageTitle: "Share brewing data",
+    usageHelp: "Off by default. Everything works without it. When on, each finished cup and each saved review is sent to the author of OneCup for usage statistics and curve research. The installation ID and version are also checked in weekly.",
+    usageWhat: "What is sent: recipe and shot curves, dose and yield, bean details, taste scores and notes, machine model and software versions, time zone, a fixed machine ID derived from the serial number, and a random installation ID. Please keep personal information out of your notes.",
+    usageWhere: "Where it goes: stats.zhouchenxing.com, a server run by the author. The server also records your IP address and the approximate location derived from it. Each record is kept for 12 months, then deleted automatically.",
+    usageOff: "You can turn this off at any time. Sending stops and unsent data on this device is deleted. Data already sent stays on the server until its 12 months are up.",
+    usageUnsaved: "This choice could not be saved. Open OneCup in Decaid on the tablet and try again.",
     chinaMirrorTitle: "China mirror server",
     chinaMirrorHelp: "On by default. Prefer the Gitee mirror; connection failures fall back to GitHub.",
     chinaMirrorUnsaved: "This server choice could not be saved. Check local storage.",
@@ -2782,6 +2794,7 @@ function returnToDashboard() {
 function renderSettings() {
   updateDashboardExitButton();
   renderDisplaySettings();
+  renderUsageSetting();
   renderSkinUpdateSetting();
   $("serverUrl").value = s.baseUrl;
   $("deviceDetails").innerHTML =
@@ -2828,6 +2841,12 @@ function renderSettings() {
     await applyDraft();
     renderSettings();
   };
+}
+function renderUsageSetting() {
+  const enabled=usageReporter?.enabled===true;
+  $('usageEnabled').setAttribute('aria-checked',String(enabled));
+  $('usageEnabled').textContent=t(enabled?'settingOn':'settingOff');
+  $('usageStatus').textContent=s.usageUnsaved?t('usageUnsaved'):'';
 }
 function renderSkinUpdateSetting() {
   const value=skinUpdater?.status ?? {phase:'disabled',enabled:false,chinaMirror:true};
@@ -2882,6 +2901,7 @@ function skinUpdateContext() {
 }
 let stopSettingsScrollFade = null;
 function openSettings() {
+  s.usageUnsaved = false;
   renderSettings();
   $("settingsError").textContent = "";
   openDialog("settingsDialog");
@@ -3075,6 +3095,12 @@ $("skinUpdateCheck").onclick = async () => {
     renderSkinUpdateSetting();
   }
   void skinUpdater?.checkNow();
+};
+$("usageEnabled").onclick = () => {
+  const wanted=!usageReporter.enabled;
+  s.usageUnsaved=usageReporter.setEnabled(wanted)!==wanted||!usageReporter.preferenceSaved;
+  void cupReporter?.flush();
+  renderUsageSetting();
 };
 $("chinaMirrorEnabled").onclick = () => { skinUpdater?.setChinaMirrorEnabled(!skinUpdater.chinaMirrorEnabled); renderSkinUpdateSetting(); };
 for (const id of ["activeBrightness","sleepBrightness","rotationMinutes"]) $(id).oninput = () => {

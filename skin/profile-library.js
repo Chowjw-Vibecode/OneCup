@@ -1,7 +1,7 @@
-import {profileLibraryData} from './profile-library-data.js?v=0.2.50';
-import {selectedProfileContext,profileExecutionKey} from './client.js?v=0.2.50';
-import {stageLabel} from './stage-labels.js?v=0.2.50';
-import {observeScrollFade,updateScrollFade} from './scroll-fade.js?v=0.2.50';
+import {profileLibraryData} from './profile-library-data.js?v=0.2.51';
+import {selectedProfileContext,profileExecutionKey} from './client.js?v=0.2.51';
+import {stageLabel} from './stage-labels.js?v=0.2.51';
+import {observeScrollFade,updateScrollFade} from './scroll-fade.js?v=0.2.51';
 
 const number = v => v !== null && v !== '' && typeof v !== 'boolean' && Number.isFinite(Number(v)) ? Number(v) : null;
 const format = v => number(v) === null ? '—' : String(Math.round(Number(v) * 100) / 100);
@@ -225,7 +225,7 @@ export function mountProfileLibrary(api={}) {
  function render(resetScroll=false){clearScrollFades();if(!root)return;const previous=root.querySelector('.pl-profiles');if(resetScroll)scroll=0;else if(previous)scroll=previous.scrollTop;root.replaceChildren();
  lastKey=takeRefreshKey();
  root.classList.toggle('pl-reading',page==='info');
- const header=el('header','pl-header');const brand=el('img','pl-brand');brand.src=new URL('./assets/ceramic/onecup-brand.svg?v=0.2.50',import.meta.url).href;brand.alt='这一杯 · OneCup';const actions=el('div','water-header-actions');const closeBtn=button('×',dismiss,'pl-close');closeBtn.setAttribute('aria-label','关闭');actions.append(el('onecup-water'),closeBtn);header.append(brand,el('h1','',page==='info'?'方案介绍':'选择方案'),actions);root.append(header);
+ const header=el('header','pl-header');const brand=el('img','pl-brand');brand.src=new URL('./assets/ceramic/onecup-brand.svg?v=0.2.51',import.meta.url).href;brand.alt='这一杯 · OneCup';const actions=el('div','water-header-actions');const closeBtn=button('×',dismiss,'pl-close');closeBtn.setAttribute('aria-label','关闭');actions.append(el('onecup-water'),closeBtn);header.append(brand,el('h1','',page==='info'?'方案介绍':'选择方案'),actions);root.append(header);
  if(page==='info'&&current()){
   const main=el('main','pl-main');
   renderIntroduction(main,current());
